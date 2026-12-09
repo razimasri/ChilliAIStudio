@@ -324,7 +324,7 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 pb-44 sm:pb-32 space-y-5">
       {batchScanning && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center">Opening batch scanner…</div>}>
-        <BatchCameraScanner initialAuto={autoStart} onClose={() => setBatchScanning(false)} onConfirm={confirmBatch} />
+        <BatchCameraScanner onUsePhoneCamera={() => { setBatchScanning(false); cameraInputRef.current?.click(); }} initialAuto={autoStart} onClose={() => setBatchScanning(false)} onConfirm={confirmBatch} />
       </Suspense>}
       {cameraFile && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center">Loading camera scanner…</div>}>
         <CameraScanner file={cameraFile} onClose={() => setCameraFile(null)}

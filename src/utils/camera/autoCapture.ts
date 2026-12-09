@@ -1,9 +1,26 @@
 import type { Corners, Point } from './geometry';
 export const AUTO_INTERVAL = 250;
+export const AUTO_HOLD_MS = 1200;
 const COLS = 32, ROWS = 24;
-export interface SceneFrame { width: number; height: number; corners?: Corners; pixels: Uint8Array }
+export interface SceneQuality {
+  /** Laplacian variance within the border-free page at a fixed 480px analysis edge. */
+  sharpness: number;
+  brightness: number;
+  contrast: number;
+  darkFraction: number;
+  /** Opposite-edge length agreement; 1 is front-on, small values are foreshortened. */
+  perspective: number;
+}
+export interface SceneFrame { width: number; height: number; corners?: Corners; pixels: Uint8Array; quality?: SceneQuality }
 export type AutoState = 'READY' | 'DETECTING' | 'CAPTURING' | 'WAITING_FOR_REMOVAL';
-export interface AutoDecision { state: AutoState; message: string; capture: boolean }
+export interface AutoDecision {
+  state: AutoState;
+  message: string;
+  capture: boolean;
+  /** Quality AND stability passed. Manual mode does not latch CAPTURING until asked. */
+  ready: boolean;
+  progress: number;
+}
 /** Small colour thumbnail. Kept only for the current stability/removal decision. */
 export function scenePixels(frame: ImageData): Uint8Array {
   const output = new Uint8Array(COLS * ROWS * 3);
@@ -42,6 +59,28 @@ export function uprightPage(corners: Corners, width: number, height: number): bo
     Math.abs((corners[1].y - corners[0].y) * height) < w * .25 &&
     Math.abs((corners[3].x - corners[0].x) * width) < h * .25;
 }
+/** Live preview checks only. Full-resolution capture is validated separately. */
+export function qualityFeedback(frame: SceneFrame): string | undefined {
+  const corners = frame.corners;
+  if (!corners) return 'Show whole page';
+  if (!uprightPage(corners, frame.width, frame.height)) return 'Position sheet upright';
+  if (corners.some(p => p.x < .015 || p.y < .015 || p.x > .985 || p.y > .985))
+    return 'Keep all four corners in view';
+  const coverage = Math.abs(corners.reduce((sum, p, i) => {
+    const next = corners[(i + 1) % 4]; return sum + p.x * next.y - p.y * next.x;
+  }, 0)) / 2;
+  const frameAspect = frame.width / frame.height, pageAspect = Math.SQRT1_2;
+  const maximumFit = Math.min(frameAspect / pageAspect, pageAspect / frameAspect);
+  // Compare with the space an upright page can actually occupy, including when
+  // the browser supplies a landscape stream. Absolute area gates can be impossible.
+  if (coverage < maximumFit * .55) return 'Move closer — fill the frame with the page';
+  const quality = frame.quality;
+  if (!quality || ![quality.sharpness, quality.brightness, quality.contrast, quality.darkFraction, quality.perspective].every(Number.isFinite)) return 'Checking page focus…';
+  if (quality.brightness < 90 || quality.darkFraction > .35) return 'Add more light to the page';
+  if (quality.perspective < .50) return 'Hold the camera directly above the page';
+  if (quality.sharpness < 25) return 'Wait for focus — keep the camera steady';
+  return undefined;
+}
 function displacement(a: Corners, b: Corners) { return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y))); }
 function changed(a: Uint8Array, b: Uint8Array, offset = [0, 0, 0], mask?: Corners) {
   let differences = 0, count = 0;
@@ -68,9 +107,11 @@ export class AutoCaptureGate {
   private retryAfter = 0;
   private message = 'Place sheet in view';
   private paused = false;
+  private ready = false;
+  private progress = 0;
   setPaused(paused: boolean) { this.paused = paused; this.resetTiming(); }
-  private resetTiming() { this.anchor = this.last = undefined; this.clearSince = undefined; this.samples = 0; this.lastTime = 0; }
-  private decision(capture = false): AutoDecision { return { state: this.state, message: this.paused ? 'Paused' : this.message, capture }; }
+  private resetTiming() { this.ready = false; this.progress = 0; this.anchor = this.last = undefined; this.clearSince = undefined; this.samples = 0; this.lastTime = 0; }
+  private decision(capture = false): AutoDecision { return { state: this.state, message: this.paused ? 'Paused' : this.message, capture, ready: !this.paused && this.ready, progress: this.paused ? 0 : this.progress }; }
   private backgroundMatches(frame: SceneFrame, colour: number[], reference?: Uint8Array) {
     const current = border(frame.pixels), offset = current.map((v, c) => v - colour[c]);
     // An extreme exposure change is uncertainty, never proof that the desk is clear.
@@ -81,9 +122,9 @@ export class AutoCaptureGate {
       if ([0, 1, 2].some(c => Math.abs(frame.pixels[i + c] - offset[c] - colour[c]) > 24)) foreground++;
     return foreground / (COLS * ROWS) < .005;
   }
-  observe(frame: SceneFrame, now: number): AutoDecision {
+  observe(frame: SceneFrame, now: number, allowCapture = true): AutoDecision {
     if (this.paused || this.state === 'CAPTURING') return this.decision();
-    if (now - this.lastTime > 750) { this.anchor = this.last = undefined; this.samples = 0; this.clearSince = undefined; }
+    if (now - this.lastTime > 750) this.resetTiming();
     this.lastTime = now;
     if (this.state === 'WAITING_FOR_REMOVAL') {
       const captured = this.captured;
@@ -101,7 +142,7 @@ export class AutoCaptureGate {
       return this.decision();
     }
     if (!frame.corners) {
-      this.state = 'READY'; this.anchor = this.last = undefined; this.samples = 0;
+      this.state = 'READY'; this.resetTiming();
       const colour = border(frame.pixels);
       if (this.backgroundMatches(frame, colour)) {
         this.background = frame.pixels.slice(); this.backgroundColour = colour;
@@ -110,8 +151,9 @@ export class AutoCaptureGate {
       return this.decision();
     }
     this.state = 'DETECTING'; this.message = 'Hold still';
-    if (!uprightPage(frame.corners, frame.width, frame.height)) {
-      this.anchor = this.last = undefined; this.samples = 0; this.message = 'Position sheet upright'; return this.decision();
+    const feedback = qualityFeedback(frame);
+    if (feedback) {
+      this.resetTiming(); this.message = feedback; return this.decision();
     }
     const colour = border(frame.pixels), pageLight: number[] = [];
     // A sheet briefly filling the lens must not become the stored empty-desk reference.
@@ -125,20 +167,25 @@ export class AutoCaptureGate {
       pageLight.push((frame.pixels[i] + frame.pixels[i + 1] + frame.pixels[i + 2]) / 3);
     }
     if (median(pageLight) - colour.reduce((a, b) => a + b) / 3 < 40) {
-      this.anchor = this.last = undefined; this.samples = 0; this.message = 'Use a contrasting surface'; return this.decision();
+      this.resetTiming(); this.message = 'Use a contrasting surface'; return this.decision();
     }
-    if (now < this.retryAfter) return this.decision();
+    if (now < this.retryAfter) { this.ready = false; this.progress = 0; return this.decision(); }
     if (!this.anchor?.corners || !this.last?.corners || displacement(frame.corners, this.anchor.corners) > .009 ||
       displacement(frame.corners, this.last.corners) > .006 || changed(frame.pixels, this.last.pixels) > .025) {
-      this.anchor = frame; this.stableSince = now; this.samples = 1;
+      this.anchor = frame; this.stableSince = now; this.samples = 1; this.ready = false; this.progress = 0;
     } else this.samples++;
     this.last = frame;
-    if (this.samples >= 4 && now - this.stableSince >= 1000) {
-      this.candidate = frame; this.state = 'CAPTURING'; this.message = 'Capturing…'; return this.decision(true);
+    this.progress = Math.min(1, (now - this.stableSince) / AUTO_HOLD_MS, Math.max(0, this.samples - 1) / 4);
+    if (this.samples >= 5 && now - this.stableSince >= AUTO_HOLD_MS) {
+      this.ready = true; this.progress = 1;
+      if (allowCapture) {
+        this.candidate = frame; this.state = 'CAPTURING'; this.message = 'Capturing…'; return this.decision(true);
+      }
+      this.message = 'Ready to capture';
     }
     return this.decision();
   }
-  manual(frame: SceneFrame) { this.candidate = frame; this.state = 'CAPTURING'; this.message = 'Capturing…'; }
+  manual(frame: SceneFrame) { this.ready = true; this.progress = 1; this.candidate = frame; this.state = 'CAPTURING'; this.message = 'Capturing…'; }
   succeeded() {
     this.captured = this.candidate;
     if (!this.backgroundColour && this.captured) this.backgroundColour = border(this.captured.pixels);

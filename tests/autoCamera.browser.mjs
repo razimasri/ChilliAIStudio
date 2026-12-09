@@ -10,7 +10,7 @@ try{
  page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  page.on('pageerror',error=>console.log('auto page error: '+error.message));
  await page.addInitScript(()=>{
-  window.mediaCalls=0;window.autoTracks=[];window.autoWorkers=new Set();window.inspectCount=0;window.captureCount=0;
+  window.mediaCalls=0;window.autoTracks=[];window.autoWorkers=new Set();window.inspectCount=0;window.captureCount=0;window.stillAttempts=0;
   const NativeWorker=Worker;
   window.Worker=class extends NativeWorker{
    constructor(...args){super(...args);window.autoWorkers.add(this);}
@@ -20,7 +20,7 @@ try{
   navigator.mediaDevices.getUserMedia=async()=>{
    window.mediaCalls++;
    const canvas=document.createElement('canvas');canvas.width=2400;canvas.height=3400;
-   const context=canvas.getContext('2d');
+   const context=canvas.getContext('2d');window.stillCanvas=canvas;
    window.scene=(number=0,kind='page',shift=0)=>{
     context.fillStyle='#253540';context.fillRect(0,0,2400,3400);
     context.save();
@@ -28,7 +28,7 @@ try{
     if(number){
      const x=200+shift;
      context.fillStyle='white';context.fillRect(x,200,2000,3000);
-     context.fillStyle=`rgb(${number*37%200},${number*71%200},${number*113%200})`;context.fillRect(x+150,350,1700,250);
+     context.fillStyle=`rgb(${number*37%200},${number*71%200},${number*113%200})`;context.fillRect(x+960,460,80,80);
      context.fillStyle='black';context.font='80px sans-serif';context.fillText(`Sheet ${number}`,x+200,750);
      context.lineWidth=6;
      for(let y=1000;y<2900;y+=90)for(let bx=x+250;bx<x+1700;bx+=150)context.strokeRect(bx,y,100,65);
@@ -47,23 +47,34 @@ try{
    return stream;
   };
   Object.defineProperty(window,'ImageCapture',{value:class {
-   async takePhoto(){
-    if(!window.failStill)throw new Error('Use video fallback');
-    window.failStill=false;
-    const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=1800;
-    const context=canvas.getContext('2d');context.fillStyle='#dddddd';context.fillRect(0,0,1200,1800);
-    return await new Promise(resolve=>canvas.toBlob(resolve));
+   async getPhotoCapabilities(){return {imageWidth:{max:2400},imageHeight:{max:3400},fillLightMode:['off']};}
+   async takePhoto(settings){
+    window.stillAttempts++;
+    if(settings?.imageWidth!==2400||settings?.imageHeight!==3400)throw new Error('Still photo dimensions were not requested');
+    if(window.failStill){window.failStill=false;throw new Error('Test still-camera failure');}
+    return await new Promise(resolve=>window.stillCanvas.toBlob(resolve));
    }
   }});
  });
  await page.goto(server.resolvedUrls.local[0]);
+ assert.equal(await page.evaluate(()=>window.mediaCalls),0,'camera permission must wait for the scan button');
  await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
  let dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();
  await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
  const calls=await page.evaluate(()=>window.mediaCalls);
  const show=async(number=0,kind='page',shift=0)=>page.evaluate(({number,kind,shift})=>window.scene(number,kind,shift),{number,kind,shift});
  const count=async expected=>dialog.getByText(`${expected} ${expected===1?'sheet':'sheets'} captured`,{exact:true}).waitFor({timeout:120000});
+ await show(1,'blurred');
+ await dialog.getByLabel('Detected document',{exact:true}).waitFor({timeout:30000});
+ await page.waitForTimeout(1800);
+ assert.equal(await page.evaluate(()=>window.stillAttempts),0,'blurred stationary page must not trigger a still photo');
+ assert.match(await dialog.getByRole('status').innerText(),/focus|steady|contrast|whole/i);
  await show(1);await count(1);
+ const outline=dialog.getByLabel('Detected document',{exact:true});
+ await outline.waitFor();assert.equal(await outline.getAttribute('data-state'),'captured');
+ const geometry=await outline.evaluate(svg=>({box:svg.getBoundingClientRect().toJSON(),viewBox:svg.getAttribute('viewBox'),fit:svg.getAttribute('preserveAspectRatio'),video:svg.parentElement.querySelector('video').getBoundingClientRect().toJSON()}));
+ assert.equal(geometry.fit,'xMidYMid meet','overlay must share the video letterbox transform');
+ assert.ok(Math.abs(geometry.box.width-geometry.video.width)<1&&Math.abs(geometry.box.height-geometry.video.height)<1,'outline viewport must track the rendered video');
  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
  await page.waitForTimeout(2200);assert.equal(await page.evaluate(()=>window.captureCount),1,'same stationary page duplicated');
  for(const [kind,shift] of [['page',70],['covered',0],['partial',0]]){
@@ -92,20 +103,27 @@ try{
   await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:15000});
   if(i===4)await page.evaluate(()=>window.failStill=true);
   await show(i);
-  if(i===4){await dialog.getByRole('alert').waitFor({timeout:120000});assert.equal(await dialog.getByText('3 sheets captured',{exact:true}).count(),1,'failed capture incremented count');}
+  if(i===4){
+   await dialog.getByRole('alert').waitFor({timeout:120000});
+   assert.match(await dialog.getByRole('alert').innerText(),/Full-resolution photo capture failed|No preview frame was substituted/);
+   assert.equal(await dialog.getByText('3 sheets captured',{exact:true}).count(),1,'failed capture incremented count');
+   assert.equal(await page.evaluate(()=>window.captureCount),3,'still failure must not fall back to processing a video frame');
+   await dialog.getByRole('button',{name:'Resume',exact:true}).click();
+  }
   await count(i);
   await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
   if(i%5===0)console.log(`auto: ${i} corrected sheets without capture taps`);
  }
  assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'camera reopened between automatic captures');
- assert.equal(await page.evaluate(()=>window.captureCount),total+1,'capture overlap or duplicates');
+ assert.equal(await page.evaluate(()=>window.captureCount),total,'capture overlap or duplicates');
+ assert.equal(await page.evaluate(()=>window.stillAttempts),total+1,'one explicit still failure plus successful captures expected');
  assert.equal(await page.evaluate(()=>window.autoWorkers.size),1,'analysis created another worker');
  // Switching modes preserves both the batch and removal latch.
  await dialog.getByLabel('Automatic capture',{exact:true}).uncheck();
  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
  await dialog.getByLabel('Automatic capture',{exact:true}).check();
  dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();await page.waitForTimeout(1600);
- assert.equal(await page.evaluate(()=>window.captureCount),total+1,'switching modes dropped duplicate latch');
+ assert.equal(await page.evaluate(()=>window.captureCount),total,'switching modes dropped duplicate latch');
  await dialog.getByRole('button',{name:'Finish Scanning',exact:true}).click();
  dialog=page.getByRole('dialog',{name:'Review scanned sheets',exact:true});await dialog.waitFor();
  assert.equal(await dialog.getByRole('article').count(),total);

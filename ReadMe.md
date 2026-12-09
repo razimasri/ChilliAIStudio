@@ -29,9 +29,13 @@ For phone photos, choose Camera Scan for one sheet or Batch Scan for a
 stack. Batch Scan keeps the camera open between captures. Finish Scanning
 opens review with previews, retakes, removal and rotation; Confirm batch adds
 the pages to the normal collection before calibration or marking. Auto Scan
-adds hands-free capture: hold one upright sheet still, wait for capture, then
+shows a live page outline and checks focus, framing and steadiness before
+hands-free capture: hold one upright sheet still, wait for capture, then
 remove it completely before introducing the next. Pause/Resume and manual
-Capture are available; do not leave a stack in view. See
+Capture are available; do not leave a stack in view. The app requests full-resolution
+still photos where supported and labels video-only capture explicitly. Use phone
+camera instead if the browser cannot supply enough detail. Original photos can
+be downloaded during batch review for comparison with the corrected scans. See
 [Camera scanning notes](docs/camera-scanning.md) for device requirements.
 
 Calibration supports mouse, finger and pen. Use Draw to frame the answer grid,
