@@ -1,9 +1,10 @@
+import { publicAsset } from './publicAsset';
 import { createRasterCanvas, rasterContext, readRaster } from './rasterIO';
 // Original ChilliMark.py placement on the registered 4800 × 6840 scan.
 const X = 4271, Y = 256, WIDTH = 273, HEIGHT = 256;
 let imagePromise: ReturnType<typeof readRaster> | null = null;
 function loadPrintmark(): ReturnType<typeof readRaster> {
-  if (!imagePromise) imagePromise = readRaster('/icons/printmark.png').catch(error=>{imagePromise=null;throw error;});
+  if (!imagePromise) imagePromise = readRaster(publicAsset('icons/printmark.png')).catch(error=>{imagePromise=null;throw error;});
   return imagePromise;
 }
 

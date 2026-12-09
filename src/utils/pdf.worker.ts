@@ -1,3 +1,4 @@
+import { publicAsset } from './publicAsset';
 import { PDFDocument } from 'pdf-lib';
 import { pdfPageJpeg } from './pdfPageImage';
 import { appendPdfReport } from './pdfReport';
@@ -10,7 +11,7 @@ self.onmessage = async ({ data: report }: MessageEvent<PdfReport & { includeShee
     const pdf = await PDFDocument.create();
     pdf.setTitle('ChilliMark Annotated Work and Class Report');
     pdf.setCreator(`ChilliMark ${RELEASE_NAME} ${APP_VERSION}`);
-    const logoResponse = await fetch('/icons/printmark.png');
+    const logoResponse = await fetch(publicAsset('icons/printmark.png'));
     const logo = logoResponse.ok ? await pdf.embedPng(await logoResponse.arrayBuffer()) : undefined;
     for (const [index, student] of report.students.entries()) {
       const response = await fetch(student.annotatedDataUrl);
