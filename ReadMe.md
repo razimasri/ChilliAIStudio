@@ -1,8 +1,7 @@
 ![ChilliMark Logo](/icons/Banner.png)
-# ChilliMark — v2.5 Birdseye
+# ChilliMark — v2.6 Birdseye
 
-The v2.5 web release adds automatic native-resolution scanned-PDF preparation and alignment while retaining the canonical marking grid. It includes SIMD marking, bounded PDF preparation, background
-PDF/ZIP generation and printable class reports. See
+The v2.6 Birdseye release improves hands-free camera scanning and gives the mobile camera most of the available window. It retains native-resolution PDF preparation, the canonical marking grid, SIMD marking, bounded PDF preparation, background PDF/ZIP generation and printable class reports. See
 [PDF preparation and reports](docs/pdf-preparation-and-reports.md) for behaviour
 and validation, and [Version 3: Cayenne](docs/cayenne-roadmap.md) for planned
 teacher quality-of-life work.
@@ -26,7 +25,7 @@ name when the counts agree. Real uploads never insert the sample names.
 Samples include 27 IGCSE or 30 IBDP answers.
 
 For phone photos, choose Camera Scan for one sheet or Batch Scan for a
-stack. Batch Scan keeps the camera open between captures. Finish Scanning
+stack. Batch Scan keeps the camera open and starts hands-free capture. Uncheck Automatic capture for manual shutter control. Finish Scanning
 opens review with previews, retakes, removal and rotation; Confirm batch adds
 the pages to the normal collection before calibration or marking. Auto Scan
 shows a live page outline and checks focus, framing and steadiness before

@@ -1,6 +1,8 @@
 import type { Corners, Point } from './geometry';
 export const AUTO_INTERVAL = 250;
 export const AUTO_HOLD_MS = 1200;
+// Includes worker processing plus the polling interval on slower phones.
+export const MAX_ANALYSIS_GAP_MS = 2500;
 const COLS = 32, ROWS = 24;
 export interface SceneQuality {
   /** Laplacian variance within the border-free page at a fixed 480px analysis edge. */
@@ -82,14 +84,42 @@ export function qualityFeedback(frame: SceneFrame): string | undefined {
   return undefined;
 }
 function displacement(a: Corners, b: Corners) { return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y))); }
-function changed(a: Uint8Array, b: Uint8Array, offset = [0, 0, 0], mask?: Corners) {
+function changed(a: Uint8Array, b: Uint8Array, offset = [0, 0, 0], mask?: Corners, intensityThreshold = 14) {
   let differences = 0, count = 0;
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     if (mask && !inside({ x: x / (COLS - 1), y: y / (ROWS - 1) }, mask)) continue;
     const i = (y * COLS + x) * 3; count++;
-    if ([0, 1, 2].some(c => Math.abs(a[i + c] - b[i + c] - offset[c]) > 14)) differences++;
+    if ([0, 1, 2].some(c => Math.abs(a[i + c] - b[i + c] - offset[c]) > intensityThreshold)) differences++;
   }
   return differences / Math.max(1, count);
+}
+/** Ignore the desk and compensate small camera-managed exposure/white-balance
+ * changes when judging motion. Removal still uses its original uncompensated checks.
+ */
+function pageChanged(current: SceneFrame, previous: SceneFrame): boolean {
+  if (!current.corners || !previous.corners) return true;
+  const centre = current.corners.reduce((sum,p)=>({x:sum.x+p.x/4,y:sum.y+p.y/4}),{x:0,y:0});
+  const mask = current.corners.map(p=>({x:centre.x+(p.x-centre.x)*.94,y:centre.y+(p.y-centre.y)*.94})) as Corners;
+  const differences: number[][] = [[],[],[]];
+  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++) {
+    const point={x:x/(COLS-1),y:y/(ROWS-1)};
+    if(!inside(point,mask)||!inside(point,previous.corners))continue;
+    const offset=(y*COLS+x)*3;
+    for(let c=0;c<3;c++)differences[c].push(current.pixels[offset+c]-previous.pixels[offset+c]);
+  }
+  if(!differences[0].length)return true;
+  const offset=differences.map(median);
+  if(offset.some(v=>Math.abs(v)>35))return true;
+  return changed(current.pixels,previous.pixels,offset,mask)>.025;
+}
+function paperContrast(frame: SceneFrame): number {
+  if (!frame.corners) return 100;
+  const paper: number[][] = [[],[],[]], desk = border(frame.pixels);
+  for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++) {
+    if(!inside({x:x/(COLS-1),y:y/(ROWS-1)},frame.corners))continue;
+    for(let c=0;c<3;c++)paper[c].push(frame.pixels[(y*COLS+x)*3+c]);
+  }
+  return Math.max(...paper.map((values,c)=>Math.abs(median(values)-desk[c])));
 }
 /** Pure deterministic gate. Failed edge detection alone can never unlock a captured page. */
 export class AutoCaptureGate {
@@ -124,13 +154,20 @@ export class AutoCaptureGate {
   }
   observe(frame: SceneFrame, now: number, allowCapture = true): AutoDecision {
     if (this.paused || this.state === 'CAPTURING') return this.decision();
-    if (now - this.lastTime > 750) this.resetTiming();
+    if (now - this.lastTime > MAX_ANALYSIS_GAP_MS) this.resetTiming();
     this.lastTime = now;
     if (this.state === 'WAITING_FOR_REMOVAL') {
       const captured = this.captured;
-      const clear = captured && !frame.corners && this.backgroundColour &&
+      const contrast = captured ? paperContrast(captured) : 100;
+      const removalThreshold = Math.max(4, Math.min(14, contrast * .45));
+      const before = captured ? border(captured.pixels) : [0,0,0];
+      const offset = border(frame.pixels).map((v,c)=>v-before[c]);
+      // Exposure changes are not removal. Low-contrast desks need smaller pixel
+      // differences, but also stricter exposure confidence before unlocking.
+      const exposureCertain = offset.every(v=>Math.abs(v)<=Math.min(35,Math.max(4,contrast*.45)));
+      const clear = captured && !frame.corners && this.backgroundColour && exposureCertain &&
         this.backgroundMatches(frame, this.backgroundColour, this.background) &&
-        changed(frame.pixels, captured.pixels, [0, 0, 0], captured.corners) >= (captured.corners ? .75 : .12);
+        changed(frame.pixels, captured.pixels, offset, captured.corners, removalThreshold) >= (captured.corners ? .75 : .12);
       if (clear) {
         this.clearSince ??= now;
         if (now - this.clearSince >= 1000) {
@@ -155,23 +192,17 @@ export class AutoCaptureGate {
     if (feedback) {
       this.resetTiming(); this.message = feedback; return this.decision();
     }
-    const colour = border(frame.pixels), pageLight: number[] = [];
+    const colour = border(frame.pixels);
     // A sheet briefly filling the lens must not become the stored empty-desk reference.
     // This runs only before capture; a removal latch never discards its reference.
     if (this.backgroundColour && colour.some((value, c) => Math.abs(value - this.backgroundColour![c]) > 35)) {
       this.background = undefined; this.backgroundColour = undefined;
     }
-    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
-      if (!inside({ x: x / (COLS - 1), y: y / (ROWS - 1) }, frame.corners)) continue;
-      const i = (y * COLS + x) * 3;
-      pageLight.push((frame.pixels[i] + frame.pixels[i + 1] + frame.pixels[i + 2]) / 3);
-    }
-    if (median(pageLight) - colour.reduce((a, b) => a + b) / 3 < 40) {
-      this.resetTiming(); this.message = 'Use a contrasting surface'; return this.decision();
-    }
+    // The detected boundary already supplies paper/desk contrast confidence.
+    // An extra global 40-level veto rejected valid pages on light desks.
     if (now < this.retryAfter) { this.ready = false; this.progress = 0; return this.decision(); }
     if (!this.anchor?.corners || !this.last?.corners || displacement(frame.corners, this.anchor.corners) > .009 ||
-      displacement(frame.corners, this.last.corners) > .006 || changed(frame.pixels, this.last.pixels) > .025) {
+      displacement(frame.corners, this.last.corners) > .006 || pageChanged(frame, this.last)) {
       this.anchor = frame; this.stableSince = now; this.samples = 1; this.ready = false; this.progress = 0;
     } else this.samples++;
     this.last = frame;

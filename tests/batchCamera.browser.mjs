@@ -48,10 +48,15 @@ try {
     Object.defineProperty(window,'ImageCapture',{value:undefined});
   });
   await page.goto(server.resolvedUrls.local[0]);
-  assert.match(await page.title(),/v2\.5 Birdseye/);
+  assert.match(await page.title(),/v2\.6 Birdseye/);
   assert.equal(await page.evaluate(()=>window.mediaCalls),0,'camera permission must wait for the scan button');
+  const manualDialog=async()=>{
+    const live=page.getByRole('dialog',{name:/^(Auto|Batch) Scan$/});await live.waitFor();
+    await live.getByRole('checkbox',{name:'Automatic capture',exact:true}).uncheck();
+    const manual=page.getByRole('dialog',{name:'Batch Scan',exact:true});await manual.waitFor();return manual;
+  };
   await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
-  let dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
+  let dialog=await manualDialog();
   const capture=dialog.getByRole('button',{name:'Capture',exact:true});
   const waitEnabled=async button=>page.waitForFunction(el=>!el.disabled,await button.elementHandle(),{timeout:120000});
   await waitEnabled(capture);console.log('batch: camera ready');
@@ -122,7 +127,7 @@ try {
   assert.notDeepEqual(originalColors[0],originalColors.at(-1),'retake did not replace last thumbnail');
   // Individual retake preserves its slot; no naming/answer-key step is involved.
   await dialog.getByRole('article',{name:'Scanned sheet 2',exact:true}).getByRole('button',{name:'Retake',exact:true}).click();
-  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
+  dialog=await manualDialog();
   await setSheet(102);await waitEnabled(replacement);await replacement.click();await waitEnabled(capture);
   await dialog.getByRole('button',{name:'Retake Last Scan',exact:true}).click();
   await dialog.getByText(/Next capture replaces sheet 2/).waitFor();
@@ -136,7 +141,7 @@ try {
   assert.equal(await dialog.getByRole('article').count(),count-1);
   const afterRemoval=await colors();assert.deepEqual(afterRemoval,[...retakenColors.slice(0,2),...retakenColors.slice(3)]);
   await dialog.getByRole('button',{name:'Add more sheets',exact:true}).click();
-  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
+  dialog=await manualDialog();
   await waitEnabled(capture);await take(103,count);
   await dialog.getByRole('button',{name:'Finish Scanning',exact:true}).click();
   dialog=page.getByRole('dialog',{name:'Review scanned sheets',exact:true});await dialog.waitFor();
@@ -150,14 +155,14 @@ try {
   await page.getByRole('button',{name:'Add or replace scans',exact:true}).click();
   await page.evaluate(()=>window.permissionFailure=true);
   await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
-  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.getByRole('alert').waitFor();
+  dialog=await manualDialog();await dialog.getByRole('alert').waitFor();
   assert.match(await dialog.getByRole('alert').innerText(),/Camera access was not allowed/);
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByRole('heading',{name:`Loaded pages (${count})`,exact:true}).waitFor();
   // Cancel while a correction is running: no partial import.
   await page.evaluate(()=>window.permissionFailure=false);
   await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
-  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await waitEnabled(capture);await capture.click();
+  dialog=await manualDialog();await waitEnabled(capture);await capture.click();
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await dialog.waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>window.scanTracks.every(track=>track.readyState==='ended')),true);
@@ -165,7 +170,7 @@ try {
   // A permission result arriving after cancellation must release its new tracks.
   await page.evaluate(()=>window.delayCameraPermission=true);
   await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
-  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
+  dialog=await manualDialog();
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(()=>window.scanTracks.every(track=>track.readyState==='ended')),true,'late permission result leaked camera');
