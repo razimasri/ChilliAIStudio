@@ -1,0 +1,10 @@
+<!doctype html>
+<html><head><link rel="icon" href="%BASE_URL%icons/Icon16.png"><title>GitHub Pages asset regression</title></head><body>
+<script type="module">
+import { getCV } from '../../src/utils/cvLoader';
+import { addWatermark } from '../../src/utils/watermark';
+import { exportAnnotatedPdf } from '../../src/utils/exportPdf';
+import { PDFDocument, PDFName } from 'pdf-lib';
+window.pagesFixture = { getCV, addWatermark, exportAnnotatedPdf, PDFDocument, PDFName };
+</script>
+</body></html>

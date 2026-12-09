@@ -1,3 +1,4 @@
+import { publicAsset } from '../utils/publicAsset';
 import { PagePreview } from './PagePreview';
 import { Dialog } from './Dialog';
 import { APP_VERSION, RELEASE_NAME } from '../utils/release';
@@ -190,7 +191,7 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
     setErrorMsg(null);
     const sample = REAL_SAMPLE_CONFIGS[variant];
     const fileName = sample.name;
-    const filePath = `/samples/${fileName}`;
+    const filePath = publicAsset(`samples/${fileName}`);
 
     setPdfProgress({
       stage: 'reading',
@@ -341,7 +342,7 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <span className="rounded-lg bg-white p-2">
               <img
-                src="/icons/printmark.png"
+                src={publicAsset('icons/printmark.png')}
                 alt="ChilliMark"
                 className={files.length ? 'w-10 h-10 object-contain' : 'w-12 h-12 object-contain'}
               />

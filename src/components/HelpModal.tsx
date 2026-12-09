@@ -1,3 +1,4 @@
+import { publicAsset } from '../utils/publicAsset';
 import { X } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { APP_VERSION, RELEASE_NAME } from '../utils/release';
@@ -12,7 +13,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <div>
           <div className="flex items-center gap-2">
             <img
-              src="/icons/printmark.png"
+              src={publicAsset('icons/printmark.png')}
               alt="ChilliMark logo"
               className="w-8 h-8 rounded bg-white p-0.5 object-contain"
             />

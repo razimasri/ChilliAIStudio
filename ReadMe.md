@@ -484,3 +484,7 @@ stale messages and disposal. `test:calibration-preview` verifies the real worker
 is reused without another image transfer, alongside the existing pixel/gesture
 checks. `test:columns` compares binary-mask results to the RGB reference and
 checks deferred reference discovery.
+
+## Hosting on GitHub Pages
+
+See [GitHub Pages setup](docs/github-pages.md). Select **GitHub Actions** in repository Settings → Pages; the deployment workflow builds and publishes the app after pushes to `main`. The project URL is https://razimasri.github.io/ChilliAIStudio/.
