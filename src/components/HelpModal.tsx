@@ -43,7 +43,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
           PNG or JPEG files, or use a sample. Scan at 600 DPI where possible.
           For a phone photo, choose Camera Scan, keep the full sheet visible,
           check the corrected preview and adjust corners or rotation before confirming.
-          For a stack, use Batch Scan to capture sheets consecutively, then Finish
+          For a stack, Batch Scan starts automatic capture; uncheck Automatic capture for a manual shutter. Choose Finish
           Scanning to review and confirm the batch before calibration. Auto Scan captures
           when the live page outline is steady and the focus check passes; remove the sheet completely before
           presenting the next. Pause/Resume and manual Capture remain available. If live camera detail is insufficient, use the phone-camera option. Download original photos in batch review if you need to compare them with the corrected scans.

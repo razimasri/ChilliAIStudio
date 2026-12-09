@@ -6,11 +6,11 @@ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext
 const {AutoCaptureGate,uprightPage,qualityFeedback,AUTO_HOLD_MS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 const quad=[{x:.15,y:.1},{x:.85,y:.1},{x:.85,y:.9},{x:.15,y:.9}];
 const validQuality={sharpness:70,brightness:240,contrast:60,darkFraction:.03,perspective:.95};
-const frame=({page=true,corners=true,shift=0,cover=false,dim=0,quality=validQuality}={})=>{
+const frame=({page=true,corners=true,shift=0,cover=false,dim=0,quality=validQuality,desk=[50,60,70],paper=[240,240,240]}={})=>{
  const pixels=new Uint8Array(32*24*3);
  for(let y=0;y<24;y++)for(let x=0;x<32;x++){
-  let rgb=[50,60,70];
-  if(page&&x/31>=.15+shift&&x/31<=.85+shift&&y/23>=.1&&y/23<=.9)rgb=cover&&x/31<.5?[120,90,65]:[240,240,240];
+  let rgb=desk;
+  if(page&&x/31>=.15+shift&&x/31<=.85+shift&&y/23>=.1&&y/23<=.9)rgb=cover&&x/31<.5?[120,90,65]:paper;
   for(let c=0;c<3;c++)pixels[(y*32+x)*3+c]=Math.max(0,rgb[c]-dim);
  }
  return {width:360,height:480,pixels,quality,corners:page&&corners?quad.map(p=>({...p,x:p.x+shift})):undefined};
@@ -85,3 +85,46 @@ const gap=new AutoCaptureGate();for(let i=0;i<5;i++)gap.observe(frame(),i*250,fa
 assert.equal(gap.observe(frame(),5000,false).progress,0,'analysis gaps restart stability timing');
 assert.equal(AUTO_HOLD_MS,1200);
 console.log('Live quality gate: focus/exposure/perspective/coverage, missing metrics, progress, manual readiness and hold reset passed.');
+
+// A phone may finish preview analysis more slowly than the polling interval.
+// Wall-clock gaps between observations are not evidence of physical motion.
+for (const cadence of [900,1200]) {
+ const slow=new AutoCaptureGate();let tick=100,captures=0;
+ for(let i=0;i<8;i++)captures+=Number(slow.observe(frame(),tick+=cadence).capture);
+ assert.equal(captures,1,`a steady sharp page must auto-capture at ${cadence}ms analysis cadence`);
+}
+const exposure=new AutoCaptureGate();let exposureCaptures=0;
+for(let i=0;i<12;i++) {
+ const scene=frame({dim:i%2?18:0});
+ for(let p=0;p<scene.pixels.length;p++)scene.pixels[p]=Math.max(0,Math.min(255,scene.pixels[p]+((p*17+i*13)%5)-2));
+ exposureCaptures+=Number(exposure.observe(scene,100+i*250).capture);
+}
+assert.equal(exposureCaptures,1,'small uniform exposure changes and sensor noise must not prevent capture of a stable sharp page');
+const backgroundMotion=new AutoCaptureGate();let backgroundCaptures=0;
+for(let i=0;i<12;i++) {
+ const scene=frame();
+ for(let y=0;y<24;y++)for(let x=0;x<32;x++) {
+  if(x/31>=.15&&x/31<=.85&&y/23>=.1&&y/23<=.9)continue;
+  for(let c=0;c<3;c++)scene.pixels[(y*32+x)*3+c]+=((x+y+i)%2?22:-22);
+ }
+ backgroundCaptures+=Number(backgroundMotion.observe(scene,100+i*250).capture);
+}
+assert.equal(backgroundCaptures,1,'activity outside the detected page must not prevent a steady page capture');
+const changingPage=new AutoCaptureGate();
+for(let i=0;i<12;i++)assert.equal(changingPage.observe(frame({cover:i%2===1}),100+i*250).capture,false,'changing page contents/occlusion must not count as steady');
+console.log('Phone auto gate: slow analysis cadence, exposure/noise and background activity permit capture; page changes still block it.');
+
+const slowRemoval=new AutoCaptureGate();let removalTick=100;
+for(let i=0;i<8&&slowRemoval.state!=='CAPTURING';i++)slowRemoval.observe(frame(),removalTick+=1200);
+assert.equal(slowRemoval.state,'CAPTURING');slowRemoval.succeeded();
+for(let i=0;i<5;i++)slowRemoval.observe(frame({page:false}),removalTick+=1200);
+assert.equal(slowRemoval.state,'READY','slow observations must also confirm actual page removal');
+const lightDesk=new AutoCaptureGate();
+const lightFrame=(options={})=>frame({desk:[220,220,220],quality:{...validQuality,contrast:20},...options});
+assert.equal(stable(lightDesk,lightFrame()).filter(d=>d.capture).length,1,'a detected sharp sheet on a light desk must still auto-capture');
+lightDesk.succeeded();
+assert.equal(stable(lightDesk,lightFrame({corners:false,dim:20})).some(d=>d.capture),false);
+assert.equal(lightDesk.state,'WAITING_FOR_REMOVAL','an exposure change/lost corners on a light desk must not unlock the same sheet');
+for(let i=0;i<6;i++)lightDesk.observe(lightFrame({page:false}),now+=250);
+assert.equal(lightDesk.state,'READY','actual light desk clearance must unlock');
+console.log('Slow removal and low-contrast desk: automatic capture/removal works without exposure-driven duplicates.');

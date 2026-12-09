@@ -6,16 +6,17 @@ if(process.env.AUTO_TEST_DEV){server=await createServer({server:{host:'127.0.0.1
 else{const outDir='work/auto-camera-dist';await build({build:{outDir}});server=await preview({build:{outDir},preview:{host:'127.0.0.1',port:0}});}
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
 let page;
+const phoneSlow=process.env.PHONE_SLOW_TEST==='1';
 try{
  page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  page.on('pageerror',error=>console.log('auto page error: '+error.message));
- await page.addInitScript(()=>{
+ await page.addInitScript(({phoneSlow})=>{
   window.mediaCalls=0;window.autoTracks=[];window.autoWorkers=new Set();window.inspectCount=0;window.captureCount=0;window.stillAttempts=0;
   const NativeWorker=Worker;
   window.Worker=class extends NativeWorker{
-   constructor(...args){super(...args);window.autoWorkers.add(this);}
-   postMessage(request,...args){if(request.type==='inspect')window.inspectCount++;if(request.type==='capture')window.captureCount++;return super.postMessage(request,...args);}
-   terminate(){window.autoWorkers.delete(this);super.terminate();}
+   constructor(...args){super(...args);this.stopped=false;window.autoWorkers.add(this);}
+   postMessage(request,...args){if(request.type==='inspect'){window.inspectCount++;if(phoneSlow){setTimeout(()=>{if(!this.stopped)super.postMessage(request,...args);},600);return;}}if(request.type==='capture')window.captureCount++;return super.postMessage(request,...args);}
+   terminate(){this.stopped=true;window.autoWorkers.delete(this);super.terminate();}
   };
   navigator.mediaDevices.getUserMedia=async()=>{
    window.mediaCalls++;
@@ -55,11 +56,12 @@ try{
     return await new Promise(resolve=>window.stillCanvas.toBlob(resolve));
    }
   }});
- });
+ },{phoneSlow});
  await page.goto(server.resolvedUrls.local[0]);
  assert.equal(await page.evaluate(()=>window.mediaCalls),0,'camera permission must wait for the scan button');
- await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
+ await page.getByRole('button',{name:phoneSlow?'Batch Scan':'Auto Scan',exact:true}).click();
  let dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();
+ assert.equal(await dialog.getByLabel('Automatic capture',{exact:true}).isChecked(),true,'live batch entry must start with automatic capture enabled');
  await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
  const calls=await page.evaluate(()=>window.mediaCalls);
  const show=async(number=0,kind='page',shift=0)=>page.evaluate(({number,kind,shift})=>window.scene(number,kind,shift),{number,kind,shift});
@@ -71,11 +73,52 @@ try{
  assert.match(await dialog.getByRole('status').innerText(),/focus|steady|contrast|whole/i);
  await show(1);await count(1);
  const outline=dialog.getByLabel('Detected document',{exact:true});
- await outline.waitFor();assert.equal(await outline.getAttribute('data-state'),'captured');
+ await outline.waitFor();
+ await page.waitForFunction(()=>document.querySelector('svg[aria-label="Detected document"]')?.getAttribute('data-state')==='captured',null,{timeout:10000});
+ assert.equal(await outline.getAttribute('data-state'),'captured');
  const geometry=await outline.evaluate(svg=>({box:svg.getBoundingClientRect().toJSON(),viewBox:svg.getAttribute('viewBox'),fit:svg.getAttribute('preserveAspectRatio'),video:svg.parentElement.querySelector('video').getBoundingClientRect().toJSON()}));
  assert.equal(geometry.fit,'xMidYMid meet','overlay must share the video letterbox transform');
  assert.ok(Math.abs(geometry.box.width-geometry.video.width)<1&&Math.abs(geometry.box.height-geometry.video.height)<1,'outline viewport must track the rendered video');
  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
+ if(phoneSlow){
+  const assertToolbar=async()=>{
+   for(const name of ['Capture','Retake Last Scan','Finish Scanning','Cancel']){
+    const button=dialog.getByRole('button',{name,exact:true});
+    assert.equal(await button.isVisible(),true,`${name} must remain visible in either capture mode`);
+    const bounds=await button.boundingBox();
+    assert.ok(bounds&&bounds.y>=0&&bounds.y+bounds.height<=844,`${name} must remain within the phone viewport`);
+   }
+   assert.equal(await dialog.getByRole('button',{name:/^(Pause|Resume)$/}).isVisible(),true,'pause/resume control must stay visible in either mode');
+  };
+  await assertToolbar();
+  await dialog.getByRole('button',{name:'Pause',exact:true}).click();
+  await dialog.getByRole('status').filter({hasText:'Paused'}).waitFor();
+  await dialog.getByLabel('Automatic capture',{exact:true}).uncheck();
+  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();await assertToolbar();
+  assert.match(await dialog.getByRole('status').innerText(),/Manual mode/,'manual status must update immediately, even on a slow worker');
+  await page.screenshot({path:'/tmp/automatic-toolbar-manual.png'});
+  assert.equal(await dialog.getByRole('button',{name:/^(Pause|Resume)$/}).isDisabled(),true,'manual mode keeps the pause control visibly disabled');
+  await dialog.getByLabel('Automatic capture',{exact:true}).check();
+  dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();await assertToolbar();
+  assert.doesNotMatch(await dialog.getByRole('status').innerText(),/Paused|Manual mode/,'reenabling auto must immediately clear stale manual/pause text');
+  await page.screenshot({path:'/tmp/automatic-toolbar-auto.png'});
+  assert.equal(await dialog.getByRole('button',{name:'Pause',exact:true}).isEnabled(),true,'turning automatic capture on must arm it unpaused');
+  await page.waitForTimeout(2200);
+  assert.equal(await page.evaluate(()=>window.captureCount),1,'slow analysis must preserve duplicate locking');
+  await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:30000});
+  await show(2);await count(2);
+  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.stillAttempts),2,'two real still photos must occur without shutter taps');
+  assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'slow capture must retain one camera stream');
+  await dialog.getByRole('button',{name:'Finish Scanning',exact:true}).click();
+  dialog=page.getByRole('dialog',{name:'Review scanned sheets',exact:true});await dialog.waitFor();
+  assert.equal(await dialog.getByRole('article').count(),2);
+  assert.equal(await page.evaluate(()=>window.autoTracks.every(t=>t.readyState==='ended')),true);
+  assert.equal(await page.evaluate(()=>window.autoWorkers.size),0);
+  await dialog.getByRole('button',{name:'Confirm batch',exact:true}).click();await dialog.waitFor({state:'detached',timeout:180000});
+  await page.getByRole('heading',{name:'Loaded pages (2)',exact:true}).waitFor();
+  console.log('Slow phone: two automatic still captures with 600ms delayed real inspection, duplicate/removal latch, import and cleanup passed without Capture clicks.');
+ }else{
  await page.waitForTimeout(2200);assert.equal(await page.evaluate(()=>window.captureCount),1,'same stationary page duplicated');
  for(const [kind,shift] of [['page',70],['covered',0],['partial',0]]){
   await show(1,kind,shift);await page.waitForTimeout(1800);
@@ -133,4 +176,5 @@ try{
  await page.getByRole('heading',{name:`Loaded pages (${total})`,exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Continue to calibration',exact:true}).isDisabled(),true,'capture requested an answer key or started marking');
  console.log(`Auto camera: ${total} captures; stable/moving/partial/occlusion, removal, pause/manual, switch-mode lock, one stream/worker and existing handoff passed.`);
+ }
 }catch(error){if(page)console.log('auto failure state: '+await page.locator('body').innerText());throw error;}finally{await browser.close();await server.close();}
