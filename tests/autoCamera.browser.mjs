@@ -22,26 +22,35 @@ try{
    window.mediaCalls++;
    const canvas=document.createElement('canvas');canvas.width=2400;canvas.height=3400;
    const context=canvas.getContext('2d');window.stillCanvas=canvas;
-   window.scene=(number=0,kind='page',shift=0)=>{
+   window.paintScene=(number=0,kind='page',shift=0,angle=0,dy=0)=>{
     context.fillStyle='#253540';context.fillRect(0,0,2400,3400);
     context.save();
     if(kind==='partial')context.translate(0,-500);
+    context.translate(1200+shift,1700+dy);context.rotate(angle*Math.PI/180);context.translate(-1200,-1700);
     if(number){
-     const x=200+shift;
+     const x=200;
      context.fillStyle='white';context.fillRect(x,200,2000,3000);
      context.fillStyle=`rgb(${number*37%200},${number*71%200},${number*113%200})`;context.fillRect(x+960,460,80,80);
      context.fillStyle='black';context.font='80px sans-serif';context.fillText(`Sheet ${number}`,x+200,750);
      context.lineWidth=6;
      for(let y=1000;y<2900;y+=90)for(let bx=x+250;bx<x+1700;bx+=150)context.strokeRect(bx,y,100,65);
      if(kind==='covered'){context.fillStyle='#b28262';context.fillRect(x,800,1250,1300);}
+    }
+    context.restore();
+    if(number){
      window.sharpStillCanvas ||= document.createElement('canvas');window.sharpStillCanvas.width=2400;window.sharpStillCanvas.height=3400;window.sharpStillCanvas.getContext('2d').drawImage(canvas,0,0);
      if(kind==='blurred'){
       const scratch=document.createElement('canvas');scratch.width=2400;scratch.height=3400;scratch.getContext('2d').drawImage(canvas,0,0);
       context.filter='blur(25px)';context.drawImage(scratch,0,0);context.filter='none';scratch.width=scratch.height=0;
      }
     }
-    context.restore();
     window.autoTrack?.requestFrame();
+   };
+   window.scene=(...args)=>{clearInterval(window.handheldTimer);window.paintScene(...args);};
+   window.startHandheld=(number,kind='page')=>{
+    clearInterval(window.handheldTimer);let i=0;
+    const paint=()=>{window.handheldFrames=(window.handheldFrames||0)+1;window.paintScene(number,kind,(i%2?20:-20)+Math.sin(i*.3)*10,i%2?.35:-.35,Math.sin(i)*8);i++;};
+    paint();window.handheldTimer=setInterval(paint,173);
    };
    window.scene(0);
    const stream=canvas.captureStream(0);window.autoTrack=stream.getVideoTracks()[0];window.autoTracks.push(...stream.getTracks());
@@ -68,7 +77,8 @@ try{
  const show=async(number=0,kind='page',shift=0)=>page.evaluate(({number,kind,shift})=>window.scene(number,kind,shift),{number,kind,shift});
  const count=async expected=>dialog.getByText(`${expected} ${expected===1?'sheet':'sheets'} captured`,{exact:true}).waitFor({timeout:120000});
  await page.evaluate(()=>window.useSharpStill=true);
- await show(1,'blurred');
+ if(phoneSlow)await page.evaluate(()=>window.startHandheld(1,'blurred'));
+ else await show(1,'blurred');
  await dialog.getByLabel('Detected document',{exact:true}).waitFor({timeout:30000});
  await count(1);
  assert.equal(await page.evaluate(()=>window.stillAttempts),1,'soft preview should trigger a candidate still without Capture taps');
@@ -82,6 +92,7 @@ try{
  assert.ok(Math.abs(geometry.box.width-geometry.video.width)<1&&Math.abs(geometry.box.height-geometry.video.height)<1,'outline viewport must track the rendered video');
  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
  if(phoneSlow){
+  assert.ok(await page.evaluate(()=>window.handheldFrames)>=5,'handheld preview must actually change while detection and the fresh shutter check run');
   const assertToolbar=async()=>{
    for(const name of ['Capture','Retake Last Scan','Finish Scanning','Cancel']){
     const button=dialog.getByRole('button',{name,exact:true});
@@ -107,7 +118,7 @@ try{
   await page.waitForTimeout(2200);
   assert.equal(await page.evaluate(()=>window.captureCount),1,'slow analysis must preserve duplicate locking');
   await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:30000});
-  await show(2);await count(2);
+  await page.evaluate(()=>window.startHandheld(2));await count(2);
   await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
   assert.equal(await page.evaluate(()=>window.stillAttempts),2,'two real still photos must occur without shutter taps');
   assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'slow capture must retain one camera stream');
@@ -124,7 +135,7 @@ try{
   assert.equal(await page.evaluate(()=>window.autoWorkers.size),0);
   await dialog.getByRole('button',{name:'Confirm batch',exact:true}).click();await dialog.waitFor({state:'detached',timeout:180000});
   await page.getByRole('heading',{name:'Loaded pages (2)',exact:true}).waitFor();
-  console.log('Slow phone: two automatic still captures with 600ms delayed real inspection, duplicate/removal latch, import and cleanup passed without Capture clicks.');
+  console.log('Handheld slow phone: two automatic still captures during tremor/rotation/drift with 600ms delayed real inspection; soft-preview/sharp-still acceptance, actual blur rejection, duplicate/removal latch, import and cleanup passed without Capture clicks.');
  }else{
  await page.waitForTimeout(2200);assert.equal(await page.evaluate(()=>window.captureCount),1,'same stationary page duplicated');
  for(const [kind,shift] of [['page',70],['covered',0],['partial',0]]){
@@ -138,7 +149,7 @@ try{
  await dialog.getByRole('button',{name:'Resume',exact:true}).click();
  await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:10000});
  await show(2,'partial');await page.waitForTimeout(1800);assert.equal(await page.evaluate(()=>window.captureCount),1,'partial page captured');
- for(let i=0;i<10;i++){await show(2,'page',i%2?70:0);await page.waitForTimeout(180);}
+ for(let i=0;i<10;i++){await show(2,'page',i%2?160:0);await page.waitForTimeout(180);}
  assert.equal(await page.evaluate(()=>window.captureCount),1,'moving page captured');
  await show(2);await count(2);
  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
