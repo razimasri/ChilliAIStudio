@@ -31,7 +31,7 @@ try {
           const result={width:frame.width,height:frame.height,
             corners:[{x:.083,y:.059},{x:.917,y:.059},{x:.917,y:.941},{x:.083,y:.941}],
             pixels:new Uint8Array(32*24*3),
-            quality:{sharpness:0,brightness:240,contrast:60,darkFraction:0,perspective:1}};
+            quality:undefined /* Missing metrics prevent candidate shutters in this layout-only fixture. */};
           setTimeout(()=>this.onmessage?.({data:{type:'ready',result}}),10);
         }
         terminate(){window.layoutWorkers.delete(this);}

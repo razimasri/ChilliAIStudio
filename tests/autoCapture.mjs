@@ -51,7 +51,6 @@ assert.equal(count,30);
 console.log('Auto gate: stability, moving/partial/upright checks, duplicate lock, hand/edge/exposure loss, sustained removal, manual/pause/failure and 30 ordered cycles passed.');
 
 const feedbackCases=[
-  [{...validQuality,sharpness:5},/focus/],
   [{...validQuality,brightness:70},/light/],
   [{...validQuality,darkFraction:.6},/light/],
   [{...validQuality,perspective:.4},/above/],
@@ -73,8 +72,8 @@ landscape.corners=[{x:.33,y:.06},{x:.67,y:.06},{x:.67,y:.94},{x:.33,y:.94}];
 assert.equal(qualityFeedback(landscape),undefined,'portrait paper in landscape video can meet adaptive coverage');
 const interrupted=new AutoCaptureGate();let tick=0;
 for(let i=0;i<4;i++)interrupted.observe(frame(),tick+=250);
-assert.equal(interrupted.observe(frame({quality:{...validQuality,sharpness:5}}),tick+=250).progress,0,'focus loss resets hold');
-for(let i=0;i<5;i++)assert.equal(interrupted.observe(frame(),tick+=250).capture,false,'hold must restart after focus loss');
+assert.equal(interrupted.observe(frame({quality:{...validQuality,brightness:60}}),tick+=250).progress,0,'lighting loss resets hold');
+for(let i=0;i<5;i++)assert.equal(interrupted.observe(frame(),tick+=250).capture,false,'hold must restart after lighting loss');
 assert.equal(interrupted.observe(frame(),tick+=250).capture,true);
 const previewGate=new AutoCaptureGate();let result;
 for(let i=0;i<7;i++)result=previewGate.observe(frame(),i*250,false);
@@ -128,3 +127,12 @@ assert.equal(lightDesk.state,'WAITING_FOR_REMOVAL','an exposure change/lost corn
 for(let i=0;i<6;i++)lightDesk.observe(lightFrame({page:false}),now+=250);
 assert.equal(lightDesk.state,'READY','actual light desk clearance must unlock');
 console.log('Slow removal and low-contrast desk: automatic capture/removal works without exposure-driven duplicates.');
+
+const softPreview=new AutoCaptureGate();
+const soft=frame({quality:{...validQuality,sharpness:2}});
+assert.match(qualityFeedback(soft),/focus/);
+assert.equal(qualityFeedback(soft,false),undefined);
+const candidates=stable(softPreview,soft).filter(d=>d.capture);
+assert.equal(candidates.length,1,'soft preview must permit a candidate photo for final validation');
+assert.equal(candidates[0].focusPending,true);
+assert.match(candidates[0].message,/full-resolution/);
