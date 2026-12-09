@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { readFile } from 'node:fs/promises';
 const source=await readFile(new URL('../src/utils/camera/autoCapture.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText;
-const {AutoCaptureGate,uprightPage,qualityFeedback,AUTO_HOLD_MS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const {AutoCaptureGate,uprightPage,qualityFeedback,pageMoved,AUTO_HOLD_MS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 const quad=[{x:.15,y:.1},{x:.85,y:.1},{x:.85,y:.9},{x:.15,y:.9}];
 const validQuality={sharpness:70,brightness:240,contrast:60,darkFraction:.03,perspective:.95};
 const frame=({page=true,corners=true,shift=0,cover=false,dim=0,quality=validQuality,desk=[50,60,70],paper=[240,240,240]}={})=>{
@@ -36,7 +36,8 @@ assert.equal(gate.observe(frame(),now+250).capture,false,'failure retry backoff'
 const initial=new AutoCaptureGate();
 const white=frame({page:false});white.pixels.fill(235);now+=250;initial.observe(white,now);
 assert.equal(stable(initial).filter(d=>d.capture).length,1);initial.succeeded();clear(initial);assert.equal(initial.state,'READY','first sheet must not be learned as the desk');
-const moving=new AutoCaptureGate();for(let i=0;i<12;i++){now+=250;assert.equal(moving.observe(frame({shift:i*.004}),now).capture,false,'slow drift should not count as stable');}
+const moving=new AutoCaptureGate();for(let i=0;i<12;i++){now+=250;assert.equal(moving.observe(frame({shift:i%2?.07:0}),now).capture,false,'large movements must postpone capture');}
+assert.equal(stable(moving).filter(d=>d.capture).length,1,'capture resumes after a large movement settles');
 const partial=new AutoCaptureGate();assert.equal(stable(partial,frame({corners:false})).some(d=>d.capture),false);
 assert.equal(uprightPage(quad,480,360),false,'landscape projection rejected, not auto-rotated');
 const manual=new AutoCaptureGate();manual.setPaused(true);manual.manual(frame());manual.succeeded();manual.setPaused(false);
@@ -71,18 +72,18 @@ const landscape=frame();landscape.width=1920;landscape.height=1080;
 landscape.corners=[{x:.33,y:.06},{x:.67,y:.06},{x:.67,y:.94},{x:.33,y:.94}];
 assert.equal(qualityFeedback(landscape),undefined,'portrait paper in landscape video can meet adaptive coverage');
 const interrupted=new AutoCaptureGate();let tick=0;
-for(let i=0;i<4;i++)interrupted.observe(frame(),tick+=250);
+for(let i=0;i<3;i++)assert.equal(interrupted.observe(frame(),tick+=250).capture,false);
 assert.equal(interrupted.observe(frame({quality:{...validQuality,brightness:60}}),tick+=250).progress,0,'lighting loss resets hold');
-for(let i=0;i<5;i++)assert.equal(interrupted.observe(frame(),tick+=250).capture,false,'hold must restart after lighting loss');
+for(let i=0;i<3;i++)assert.equal(interrupted.observe(frame(),tick+=250).capture,false,'hold must restart after lighting loss');
 assert.equal(interrupted.observe(frame(),tick+=250).capture,true);
 const previewGate=new AutoCaptureGate();let result;
 for(let i=0;i<7;i++)result=previewGate.observe(frame(),i*250,false);
 assert.equal(result.capture,false);assert.equal(result.ready,true);assert.equal(result.progress,1);
 assert.equal(result.message,'Ready to capture');assert.equal(previewGate.state,'DETECTING');
-assert.equal(previewGate.observe(frame({shift:.03}),2000,false).ready,false,'movement removes ready outline');
+assert.equal(previewGate.observe(frame({shift:.07}),2000,false).ready,false,'large movement removes ready outline');
 const gap=new AutoCaptureGate();for(let i=0;i<5;i++)gap.observe(frame(),i*250,false);
 assert.equal(gap.observe(frame(),5000,false).progress,0,'analysis gaps restart stability timing');
-assert.equal(AUTO_HOLD_MS,1200);
+assert.equal(AUTO_HOLD_MS,750);
 console.log('Live quality gate: focus/exposure/perspective/coverage, missing metrics, progress, manual readiness and hold reset passed.');
 
 // A phone may finish preview analysis more slowly than the polling interval.
@@ -136,3 +137,53 @@ const candidates=stable(softPreview,soft).filter(d=>d.capture);
 assert.equal(candidates.length,1,'soft preview must permit a candidate photo for final validation');
 assert.equal(candidates[0].focusPending,true);
 assert.match(candidates[0].message,/full-resolution/);
+
+// Physically coherent paper, text and grid under handheld translation, rotation
+// and scale changes. Sampling print at fixed sparse pixels aliases badly: that
+// must not be interpreted as the whole document moving or being covered.
+function handheld({dx=0,dy=0,angle=0,scale=1}={}) {
+ const scene=frame(),r=angle*Math.PI/180,cos=Math.cos(r),sin=Math.sin(r);
+ const transform=p=>{
+  const x=(p.x-.5)*scene.width*scale,y=(p.y-.5)*scene.height*scale;
+  return {x:.5+dx+(cos*x-sin*y)/scene.width,y:.5+dy+(sin*x+cos*y)/scene.height};
+ };
+ scene.corners=quad.map(transform);
+ for(let y=0;y<24;y++)for(let x=0;x<32;x++) {
+  const tx=(x/31-.5-dx)*scene.width,ty=(y/23-.5-dy)*scene.height;
+  const px=.5+(cos*tx+sin*ty)/scale/scene.width,py=.5+(-sin*tx+cos*ty)/scale/scene.height;
+  let rgb=[50,60,70];
+  if(px>=.15&&px<=.85&&py>=.1&&py<=.9) {
+   const ink=py>.26&&py<.84&&((px*79%1)<.10||(py*61%1)<.10);
+   rgb=ink?[45,45,45]:[240,240,240];
+  }
+  scene.pixels.set(rgb,(y*32+x)*3);
+ }
+ return scene;
+}
+for(const cadence of [250,900,1200]) {
+ const natural=new AutoCaptureGate();let captures=0,firstAt;
+ for(let i=0;i<12;i++) {
+  const decision=natural.observe(handheld({dx:i*.002+(i%2?.006:-.006),dy:Math.sin(i)*.004,angle:i%2?.5:-.5,scale:i%2?1.004:.996}),100+i*cadence);
+  if(decision.capture){captures++;firstAt=i*cadence;}
+ }
+ assert.equal(captures,1,`hand tremor, fine print, gentle drift and slight rotation permit capture at ${cadence}ms cadence`);
+ assert.ok(firstAt>=AUTO_HOLD_MS,'elapsed hold still required');
+ assert.ok(firstAt<=Math.max(1000,2*cadence),'no need for five identical observations on a slow phone');
+}
+const drift=new AutoCaptureGate();let driftCaptures=0;
+for(let i=0;i<12;i++)driftCaptures+=Number(drift.observe(frame({shift:i*.004}),100+i*250).capture);
+assert.equal(driftCaptures,1,'the previously rejected gentle drift is valid handheld input');
+const sweep=new AutoCaptureGate();
+for(let i=0;i<12;i++)assert.equal(sweep.observe(frame({shift:(i%6)*.018}),100+i*250).capture,false,'sustained drift across the window must not pass merely because each step is small');
+assert.equal(stable(sweep).filter(d=>d.capture).length,1,'a sweep can settle and capture');
+assert.equal(pageMoved(frame({shift:.02}),frame()),false,'fresh shutter check permits modest hand movement');
+assert.equal(pageMoved(frame({shift:.04}),frame()),true,'fresh shutter check blocks a larger displacement');
+assert.equal(pageMoved({...frame(),width:480,height:360},frame()),true,'camera orientation/dimensions changing must restart');
+const scaledScene=frame({shift:.02});scaledScene.width*=3;scaledScene.height*=3;
+const scaledReference=frame();scaledReference.width*=3;scaledReference.height*=3;
+assert.equal(pageMoved(scaledScene,scaledReference),false,'tolerance is independent of analysis resolution');
+const duplicateTime=new AutoCaptureGate();
+for(let i=0;i<10;i++)assert.equal(duplicateTime.observe(frame(),100).capture,false,'repeated timestamps cannot manufacture stability observations');
+const tooBrief=new AutoCaptureGate();
+for(let i=0;i<7;i++)assert.equal(tooBrief.observe(frame(),100+i*50).capture,false,'many quick observations still require elapsed hold');
+console.log('Handheld gate: textured paper with tremor/rotation/scale/drift, three slow observations, sweep rejection, settle recovery and shared shutter tolerance passed.');

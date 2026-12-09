@@ -4,7 +4,7 @@ import { Dialog } from './Dialog';
 import { CameraClient } from '../utils/camera/client';
 import { cameraError, captureResolutionError, collectedPage, configureCamera, detectionFrame, photograph, placeCapture } from '../utils/camera/batchCapture';
 import type { BatchPage } from '../utils/camera/batchCapture';
-import { AUTO_INTERVAL, AutoCaptureGate, qualityFeedback } from '../utils/camera/autoCapture';
+import { AUTO_INTERVAL, AutoCaptureGate, pageMoved, qualityFeedback } from '../utils/camera/autoCapture';
 import type { AutoDecision, SceneFrame } from '../utils/camera/autoCapture';
 import type { CapturedPage } from '../utils/camera/scanner';
 function useUrl(blob?: Blob) {
@@ -172,9 +172,8 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
       latestScene.current = current; setScene(current);
       const issue = qualityFeedback(current, false);
       if (issue) throw new Error(issue);
-      if (fromAutomatic && previous?.corners && current.corners &&
-          current.corners.some((p,i) => Math.hypot(p.x-previous.corners![i].x,p.y-previous.corners![i].y) > .015))
-        throw new Error('The page moved before capture. Hold it steady and try again.');
+      if (fromAutomatic && previous && pageMoved(current,previous))
+        throw new Error('The camera moved before capture. Let it settle briefly and try again.');
       gate.current.manual(current);
       if (!alive.current) return;
       shutterStarted = true;
@@ -232,7 +231,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
             <details className="relative text-xs">
               <summary className="min-h-8 px-2 flex items-center cursor-pointer text-[#d8c7ca]">Tips &amp; camera</summary>
               <div className="absolute right-0 top-full z-30 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[#571622] bg-[#240c10] p-3 shadow-xl space-y-2">
-                <p>{automatic ? 'Frame one complete page. It captures automatically when steady and sharp. Remove the sheet after capture.' : 'Manual mode: frame the whole page, then tap Capture.'}</p>
+                <p>{automatic ? 'Frame one complete page and hold it briefly. Small hand movements are fine. Remove the sheet after capture.' : 'Manual mode: frame the whole page, then tap Capture.'}</p>
                 {cameraInfo && <p className="text-[#b1a1a4]">{cameraInfo.stillPhotos ? 'Full-resolution photo capture' : `Video-frame capture · ${cameraInfo.width} × ${cameraInfo.height}`}{cameraInfo.warnings.length > 0 && <span className="block text-amber-200">{cameraInfo.warnings.join(' ')}</span>}</p>}
                 {!pages.length && onUsePhoneCamera && <button onClick={onUsePhoneCamera} disabled={busy} className="min-h-11 underline">Use phone camera instead</button>}
               </div>

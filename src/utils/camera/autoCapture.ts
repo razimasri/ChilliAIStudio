@@ -1,6 +1,12 @@
 import type { Corners, Point } from './geometry';
 export const AUTO_INTERVAL = 250;
-export const AUTO_HOLD_MS = 1200;
+export const AUTO_HOLD_MS = 750;
+const MIN_OBSERVATIONS = 3;
+const MAX_OBSERVATIONS = 8;
+// Fractions of the document's shorter edge, measured in image pixels. These
+// tolerate hand tremor/detector jitter without treating a sweep as settled.
+const STEP_MOTION = .04;
+const WINDOW_MOTION = .05;
 // Includes worker processing plus the polling interval on slower phones.
 export const MAX_ANALYSIS_GAP_MS = 2500;
 const COLS = 32, ROWS = 24;
@@ -85,7 +91,17 @@ export function qualityFeedback(frame: SceneFrame, requireFocus = true): string 
   if (requireFocus && quality.sharpness < 25) return 'Wait for focus — keep the camera steady';
   return undefined;
 }
-function displacement(a: Corners, b: Corners) { return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y))); }
+function pageMotion(a: SceneFrame, b: SceneFrame): number {
+  if (!a.corners || !b.corners || a.width !== b.width || a.height !== b.height) return Infinity;
+  const distance = (p: Point, q: Point) => Math.hypot((p.x - q.x) * a.width, (p.y - q.y) * a.height);
+  const shortEdge = (corners: Corners) => Math.min(
+    (distance(corners[0], corners[1]) + distance(corners[3], corners[2])) / 2,
+    (distance(corners[0], corners[3]) + distance(corners[1], corners[2])) / 2);
+  const scale = (shortEdge(a.corners) + shortEdge(b.corners)) / 2;
+  return scale > 0 ? Math.max(...a.corners.map((p, i) => distance(p, b.corners![i]))) / scale : Infinity;
+}
+/** Same handheld tolerance for live observations and the fresh pre-shutter check. */
+export function pageMoved(a: SceneFrame, b: SceneFrame): boolean { return pageMotion(a, b) > STEP_MOTION; }
 function changed(a: Uint8Array, b: Uint8Array, offset = [0, 0, 0], mask?: Corners, intensityThreshold = 14) {
   let differences = 0, count = 0;
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
@@ -95,24 +111,33 @@ function changed(a: Uint8Array, b: Uint8Array, offset = [0, 0, 0], mask?: Corner
   }
   return differences / Math.max(1, count);
 }
-/** Ignore the desk and compensate small camera-managed exposure/white-balance
- * changes when judging motion. Removal still uses its original uncompensated checks.
+/** Detect broad occlusion/lighting changes, not print moving between sparse
+ * thumbnail pixels. Medians in coarse cells ignore thin text/answer-grid edges.
+ * The separate corner history judges motion; removal keeps its stricter checks.
  */
 function pageChanged(current: SceneFrame, previous: SceneFrame): boolean {
   if (!current.corners || !previous.corners) return true;
   const centre = current.corners.reduce((sum,p)=>({x:sum.x+p.x/4,y:sum.y+p.y/4}),{x:0,y:0});
   const mask = current.corners.map(p=>({x:centre.x+(p.x-centre.x)*.94,y:centre.y+(p.y-centre.y)*.94})) as Corners;
   const differences: number[][] = [[],[],[]];
+  const cells: number[][][] = Array.from({length:16},()=>[[],[],[]]);
+  const left = Math.min(...mask.map(p=>p.x)), top = Math.min(...mask.map(p=>p.y));
+  const width = Math.max(...mask.map(p=>p.x))-left, height = Math.max(...mask.map(p=>p.y))-top;
   for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++) {
     const point={x:x/(COLS-1),y:y/(ROWS-1)};
     if(!inside(point,mask)||!inside(point,previous.corners))continue;
     const offset=(y*COLS+x)*3;
-    for(let c=0;c<3;c++)differences[c].push(current.pixels[offset+c]-previous.pixels[offset+c]);
+    const cell=cells[Math.min(3,Math.floor((point.y-top)/height*4))*4+Math.min(3,Math.floor((point.x-left)/width*4))];
+    for(let c=0;c<3;c++) {
+      const difference=current.pixels[offset+c]-previous.pixels[offset+c];
+      differences[c].push(difference); cell[c].push(difference);
+    }
   }
   if(!differences[0].length)return true;
   const offset=differences.map(median);
   if(offset.some(v=>Math.abs(v)>35))return true;
-  return changed(current.pixels,previous.pixels,offset,mask)>.025;
+  const populated=cells.filter(cell=>cell[0].length>=4);
+  return !populated.length || populated.filter(cell=>cell.some((values,c)=>Math.abs(median(values)-offset[c])>35)).length/populated.length>=.25;
 }
 function paperContrast(frame: SceneFrame): number {
   if (!frame.corners) return 100;
@@ -126,16 +151,13 @@ function paperContrast(frame: SceneFrame): number {
 /** Pure deterministic gate. Failed edge detection alone can never unlock a captured page. */
 export class AutoCaptureGate {
   state: AutoState = 'READY';
-  private anchor?: SceneFrame;
-  private last?: SceneFrame;
+  private observations: { frame: SceneFrame; time: number }[] = [];
   private candidate?: SceneFrame;
   private captured?: SceneFrame;
   private background?: Uint8Array;
   private backgroundColour?: number[];
-  private stableSince = 0;
   private clearSince?: number;
   private lastTime = 0;
-  private samples = 0;
   private retryAfter = 0;
   private message = 'Place sheet in view';
   private paused = false;
@@ -143,7 +165,7 @@ export class AutoCaptureGate {
   private progress = 0;
   private focusPending = false;
   setPaused(paused: boolean) { this.paused = paused; this.resetTiming(); }
-  private resetTiming() { this.ready = false; this.progress = 0; this.focusPending = false; this.anchor = this.last = undefined; this.clearSince = undefined; this.samples = 0; this.lastTime = 0; }
+  private resetTiming() { this.ready = false; this.progress = 0; this.focusPending = false; this.observations = []; this.clearSince = undefined; this.lastTime = 0; }
   private decision(capture = false): AutoDecision { return { state: this.state, message: this.paused ? 'Paused' : this.message, capture, ready: !this.paused && this.ready, progress: this.paused ? 0 : this.progress, focusPending: this.focusPending }; }
   private backgroundMatches(frame: SceneFrame, colour: number[], reference?: Uint8Array) {
     const current = border(frame.pixels), offset = current.map((v, c) => v - colour[c]);
@@ -190,7 +212,7 @@ export class AutoCaptureGate {
       } else this.message = 'Show whole page';
       return this.decision();
     }
-    this.state = 'DETECTING'; this.message = 'Hold still';
+    this.state = 'DETECTING'; this.message = 'Page found — capturing shortly';
     const feedback = qualityFeedback(frame, false);
     if (feedback) {
       this.resetTiming(); this.message = feedback; return this.decision();
@@ -205,13 +227,21 @@ export class AutoCaptureGate {
     // The detected boundary already supplies paper/desk contrast confidence.
     // An extra global 40-level veto rejected valid pages on light desks.
     if (now < this.retryAfter) { this.ready = false; this.progress = 0; return this.decision(); }
-    if (!this.anchor?.corners || !this.last?.corners || displacement(frame.corners, this.anchor.corners) > .009 ||
-      displacement(frame.corners, this.last.corners) > .006 || pageChanged(frame, this.last)) {
-      this.anchor = frame; this.stableSince = now; this.samples = 1; this.ready = false; this.progress = 0;
-    } else this.samples++;
-    this.last = frame;
-    this.progress = Math.min(1, (now - this.stableSince) / AUTO_HOLD_MS, Math.max(0, this.samples - 1) / 4);
-    if (this.samples >= 5 && now - this.stableSince >= AUTO_HOLD_MS) {
+    const last = this.observations[this.observations.length - 1];
+    if (last && now <= last.time) return this.decision();
+    // A bounded recent history, rather than an indefinitely fixed first frame.
+    // Slow workers still need three observations, not five identical previews.
+    this.observations.push({frame,time:now});
+    while (this.observations.length > MIN_OBSERVATIONS &&
+      (this.observations[1].time <= now - AUTO_HOLD_MS || this.observations.length > MAX_OBSERVATIONS)) this.observations.shift();
+    if (last && (pageMoved(frame,last.frame) || pageChanged(frame,last.frame) ||
+      this.observations.some(observation=>pageMotion(frame,observation.frame)>WINDOW_MOTION))) {
+      this.observations = [{frame,time:now}]; this.message = 'Let the camera settle';
+    }
+    const elapsed = now - this.observations[0].time;
+    this.ready = false;
+    this.progress = Math.min(1, elapsed / AUTO_HOLD_MS, (this.observations.length - 1) / (MIN_OBSERVATIONS - 1));
+    if (this.observations.length >= MIN_OBSERVATIONS && elapsed >= AUTO_HOLD_MS) {
       this.ready = true; this.progress = 1;
       if (allowCapture) {
         this.candidate = frame; this.state = 'CAPTURING'; this.message = this.focusPending ? 'Checking focus in the full-resolution photo…' : 'Capturing…'; return this.decision(true);
