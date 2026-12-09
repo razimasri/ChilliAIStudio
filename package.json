@@ -33,6 +33,8 @@
     "test:manual-alignment": "node tests/manualAlignment.browser.mjs",
     "test:alignment-reference": "node tests/alignmentReference.browser.mjs",
     "test:camera-lighting": "node tests/cameraLighting.browser.mjs",
+    "test:camera-capture": "node tests/cameraCapture.mjs",
+    "test:camera-detection": "node tests/cameraDetection.browser.mjs",
     "test:camera": "node tests/cameraScanning.browser.mjs",
     "test:camera-interface": "node tests/cameraInterface.browser.mjs",
     "test:batch-camera": "node tests/batchCamera.browser.mjs",

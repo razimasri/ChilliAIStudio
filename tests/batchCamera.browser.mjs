@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { build, createServer, preview } from 'vite';
 let server;
@@ -29,7 +30,7 @@ try {
         context.fillStyle='#253540';context.fillRect(0,0,2400,3400);
         if(!blank){
           context.fillStyle='white';context.fillRect(200,200,2000,3000);
-          context.fillStyle=`rgb(${(number*37)%200},${(number*71)%200},${(number*113)%200})`;context.fillRect(350,350,1700,250);
+          context.fillStyle=`rgb(${(number*37)%200},${(number*71)%200},${(number*113)%200})`;context.fillRect(1160,460,80,80);
           context.fillStyle='black';context.font='80px sans-serif';context.fillText(`Sheet ${number}`,400,750);
           context.lineWidth=6;
           for(let y=1000;y<2900;y+=90)for(let x=450;x<1900;x+=150)context.strokeRect(x,y,100,65);
@@ -48,11 +49,14 @@ try {
   });
   await page.goto(server.resolvedUrls.local[0]);
   assert.match(await page.title(),/v2\.5 Birdseye/);
+  assert.equal(await page.evaluate(()=>window.mediaCalls),0,'camera permission must wait for the scan button');
   await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
   let dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
   const capture=dialog.getByRole('button',{name:'Capture',exact:true});
   const waitEnabled=async button=>page.waitForFunction(el=>!el.disabled,await button.elementHandle(),{timeout:120000});
   await waitEnabled(capture);console.log('batch: camera ready');
+  await dialog.getByLabel('Detected document',{exact:true}).waitFor({timeout:30000});
+  assert.equal(await page.evaluate(()=>window.scanWorkers.size),1,'live manual detection should reuse the capture worker');
   const initialCalls=await page.evaluate(()=>window.mediaCalls);
   const setSheet=async(number,blank=false)=>{
     await page.evaluate(({number,blank})=>new Promise((resolve,reject)=>{
@@ -91,6 +95,14 @@ try {
   await page.waitForFunction(()=>window.scanTracks.every(track=>track.readyState==='ended'));
   assert.equal(await page.evaluate(()=>window.scanWorkers.size),0,'scanner worker retained during review');
   assert.equal(await dialog.getByRole('article').count(),count);
+  const originals=dialog.getByRole('link',{name:'Download original photo',exact:true});
+  assert.equal(await originals.count(),count,'Each reviewed scan must retain its original capture');
+  const originalDownload=page.waitForEvent('download');await originals.first().click();
+  const original=await originalDownload,originalBytes=await readFile(await original.path());
+  assert.match(original.suggestedFilename(),/Original_sheet_1\.png$/);
+  assert.equal(originalBytes.subarray(1,4).toString(),'PNG');
+  assert.deepEqual([originalBytes.readUInt32BE(16),originalBytes.readUInt32BE(20)],[2400,3400],'Original download keeps native capture dimensions');
+
   const colors=async()=>dialog.getByRole('article').evaluateAll(async cards=>{
     const output=[];
     for(const card of cards){
@@ -135,6 +147,7 @@ try {
   assert.equal(await page.evaluate(()=>window.scanWorkers.size),0);
   assert.equal(await page.evaluate(()=>window.scanTracks.every(track=>track.readyState==='ended')),true);
   // Permission failure keeps the existing imported exam intact; retry is possible.
+  await page.getByRole('button',{name:'Add or replace scans',exact:true}).click();
   await page.evaluate(()=>window.permissionFailure=true);
   await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
   dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.getByRole('alert').waitFor();
