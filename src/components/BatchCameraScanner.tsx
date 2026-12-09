@@ -56,6 +56,8 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
   const [selected, setSelected] = useState<string>();
   const [busy, setBusy] = useState(false), [ready, setReady] = useState(false);
   const [status, setStatus] = useState('Opening rear camera…'), [error, setError] = useState('');
+  const [rejectedPhoto, setRejectedPhoto] = useState<Blob>();
+  const rejectedUrl = useUrl(rejectedPhoto);
   const [cameraAttempt, setCameraAttempt] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream>();
@@ -160,6 +162,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
     const replacement = replaceId;
     const scanner = client.current;
     let shutterStarted = false;
+    let original: Blob | undefined;
     try {
       if (analysis.current) await analysis.current;
       if (!alive.current) return;
@@ -167,7 +170,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
       const current = await readScene();
       if (!alive.current) return;
       latestScene.current = current; setScene(current);
-      const issue = qualityFeedback(current);
+      const issue = qualityFeedback(current, false);
       if (issue) throw new Error(issue);
       if (fromAutomatic && previous?.corners && current.corners &&
           current.corners.some((p,i) => Math.hypot(p.x-previous.corners![i].x,p.y-previous.corners![i].y) > .015))
@@ -176,15 +179,17 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
       if (!alive.current) return;
       shutterStarted = true;
       const input = await photograph(video.current, stream.current.getVideoTracks()[0]);
+      original = input;
       if (!alive.current) return;
       const captured = await scanner.request<CapturedPage>({ type: 'capture', input, upright: fromAutomatic }, message => { if (alive.current) setStatus(message); });
       if (!alive.current) return;
+      setRejectedPhoto(undefined);
       const page = collectedPage(captured, input);
       setPages(current => placeCapture(current, page, replacement));
       setReplaceId(undefined); setRecentId(replacement || page.id);
       gate.current.succeeded(); setDecision({state:gate.current.state,message:'Captured — remove sheet',capture:false,ready:false,progress:0});
       setStatus(automatic ? 'Captured — remove sheet' : replacement ? 'Sheet replaced. Ready for the next sheet.' : 'Sheet added. Ready for the next sheet.');
-    } catch (err) { if (alive.current) { gate.current.failed(performance.now()); setDecision(undefined); setError(cameraError(err)); if (fromAutomatic && shutterStarted) { setPaused(true); gate.current.setPaused(true); } setStatus('No sheet added. Adjust the page and try again.'); } }
+    } catch (err) { if (alive.current) { gate.current.failed(performance.now()); if (original) setRejectedPhoto(original); setDecision(undefined); setError(cameraError(err)); if (fromAutomatic && shutterStarted) { setPaused(true); gate.current.setPaused(true); } setStatus('No sheet added. Adjust the page and try again.'); } }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   }
   captureAction.current = capture;
@@ -206,7 +211,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
     } catch (err) { if (alive.current) setError(cameraError(err)); }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   }
-  const captureReady = ready && decision?.ready && cameraInfo?.captureAvailable === true;
+  const captureReady = ready && decision?.ready && !decision.focusPending && cameraInfo?.captureAvailable === true;
   const recent = pages.find(page => page.id === recentId) || pages[pages.length - 1];
   const selectedIndex = pages.findIndex(page => page.id === selected);
   const replacementIndex = pages.findIndex(page => page.id === replaceId);
@@ -235,6 +240,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
         </div>
         {error && <div role="alert" className="shrink-0 max-h-24 overflow-auto rounded-lg border border-red-800 bg-red-950/60 px-2 py-1 text-xs text-red-200">
           <p>{error}</p>
+          {rejectedUrl && <a href={rejectedUrl} download={`Rejected_original.${rejectedPhoto?.type === 'image/jpeg' ? 'jpg' : rejectedPhoto?.type === 'image/webp' ? 'webp' : 'png'}`} className="min-h-11 flex items-center underline">Download rejected original</a>}
           {!ready && !busy && <button onClick={() => setCameraAttempt(value => value + 1)} className="min-h-9 underline">Try opening camera again</button>}
         </div>}
         {replaceId && <div className="shrink-0 flex items-center justify-between gap-2 text-[11px] text-amber-200">

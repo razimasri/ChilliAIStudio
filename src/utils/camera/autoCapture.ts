@@ -19,9 +19,11 @@ export interface AutoDecision {
   state: AutoState;
   message: string;
   capture: boolean;
-  /** Quality AND stability passed. Manual mode does not latch CAPTURING until asked. */
+  /** Framing/lighting/stability passed; focusPending needs still-photo validation. Manual mode does not latch CAPTURING until asked. */
   ready: boolean;
   progress: number;
+  /** The preview is soft; verify focus on the actual photograph. */
+  focusPending?: boolean;
 }
 /** Small colour thumbnail. Kept only for the current stability/removal decision. */
 export function scenePixels(frame: ImageData): Uint8Array {
@@ -62,7 +64,7 @@ export function uprightPage(corners: Corners, width: number, height: number): bo
     Math.abs((corners[3].x - corners[0].x) * width) < h * .25;
 }
 /** Live preview checks only. Full-resolution capture is validated separately. */
-export function qualityFeedback(frame: SceneFrame): string | undefined {
+export function qualityFeedback(frame: SceneFrame, requireFocus = true): string | undefined {
   const corners = frame.corners;
   if (!corners) return 'Show whole page';
   if (!uprightPage(corners, frame.width, frame.height)) return 'Position sheet upright';
@@ -80,7 +82,7 @@ export function qualityFeedback(frame: SceneFrame): string | undefined {
   if (!quality || ![quality.sharpness, quality.brightness, quality.contrast, quality.darkFraction, quality.perspective].every(Number.isFinite)) return 'Checking page focus…';
   if (quality.brightness < 90 || quality.darkFraction > .35) return 'Add more light to the page';
   if (quality.perspective < .50) return 'Hold the camera directly above the page';
-  if (quality.sharpness < 25) return 'Wait for focus — keep the camera steady';
+  if (requireFocus && quality.sharpness < 25) return 'Wait for focus — keep the camera steady';
   return undefined;
 }
 function displacement(a: Corners, b: Corners) { return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y))); }
@@ -139,9 +141,10 @@ export class AutoCaptureGate {
   private paused = false;
   private ready = false;
   private progress = 0;
+  private focusPending = false;
   setPaused(paused: boolean) { this.paused = paused; this.resetTiming(); }
-  private resetTiming() { this.ready = false; this.progress = 0; this.anchor = this.last = undefined; this.clearSince = undefined; this.samples = 0; this.lastTime = 0; }
-  private decision(capture = false): AutoDecision { return { state: this.state, message: this.paused ? 'Paused' : this.message, capture, ready: !this.paused && this.ready, progress: this.paused ? 0 : this.progress }; }
+  private resetTiming() { this.ready = false; this.progress = 0; this.focusPending = false; this.anchor = this.last = undefined; this.clearSince = undefined; this.samples = 0; this.lastTime = 0; }
+  private decision(capture = false): AutoDecision { return { state: this.state, message: this.paused ? 'Paused' : this.message, capture, ready: !this.paused && this.ready, progress: this.paused ? 0 : this.progress, focusPending: this.focusPending }; }
   private backgroundMatches(frame: SceneFrame, colour: number[], reference?: Uint8Array) {
     const current = border(frame.pixels), offset = current.map((v, c) => v - colour[c]);
     // An extreme exposure change is uncertainty, never proof that the desk is clear.
@@ -188,10 +191,11 @@ export class AutoCaptureGate {
       return this.decision();
     }
     this.state = 'DETECTING'; this.message = 'Hold still';
-    const feedback = qualityFeedback(frame);
+    const feedback = qualityFeedback(frame, false);
     if (feedback) {
       this.resetTiming(); this.message = feedback; return this.decision();
     }
+    this.focusPending = frame.quality!.sharpness < 25;
     const colour = border(frame.pixels);
     // A sheet briefly filling the lens must not become the stored empty-desk reference.
     // This runs only before capture; a removal latch never discards its reference.
@@ -210,9 +214,9 @@ export class AutoCaptureGate {
     if (this.samples >= 5 && now - this.stableSince >= AUTO_HOLD_MS) {
       this.ready = true; this.progress = 1;
       if (allowCapture) {
-        this.candidate = frame; this.state = 'CAPTURING'; this.message = 'Capturing…'; return this.decision(true);
+        this.candidate = frame; this.state = 'CAPTURING'; this.message = this.focusPending ? 'Checking focus in the full-resolution photo…' : 'Capturing…'; return this.decision(true);
       }
-      this.message = 'Ready to capture';
+      this.message = this.focusPending ? 'Preview looks soft — the photo will be checked before adding' : 'Ready to capture';
     }
     return this.decision();
   }

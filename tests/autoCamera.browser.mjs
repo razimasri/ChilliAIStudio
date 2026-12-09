@@ -34,6 +34,7 @@ try{
      context.lineWidth=6;
      for(let y=1000;y<2900;y+=90)for(let bx=x+250;bx<x+1700;bx+=150)context.strokeRect(bx,y,100,65);
      if(kind==='covered'){context.fillStyle='#b28262';context.fillRect(x,800,1250,1300);}
+     window.sharpStillCanvas ||= document.createElement('canvas');window.sharpStillCanvas.width=2400;window.sharpStillCanvas.height=3400;window.sharpStillCanvas.getContext('2d').drawImage(canvas,0,0);
      if(kind==='blurred'){
       const scratch=document.createElement('canvas');scratch.width=2400;scratch.height=3400;scratch.getContext('2d').drawImage(canvas,0,0);
       context.filter='blur(25px)';context.drawImage(scratch,0,0);context.filter='none';scratch.width=scratch.height=0;
@@ -53,7 +54,7 @@ try{
     window.stillAttempts++;
     if(settings?.imageWidth!==2400||settings?.imageHeight!==3400)throw new Error('Still photo dimensions were not requested');
     if(window.failStill){window.failStill=false;throw new Error('Test still-camera failure');}
-    return await new Promise(resolve=>window.stillCanvas.toBlob(resolve));
+    return await new Promise(resolve=>(window.useSharpStill?window.sharpStillCanvas:window.stillCanvas).toBlob(resolve));
    }
   }});
  },{phoneSlow});
@@ -66,12 +67,12 @@ try{
  const calls=await page.evaluate(()=>window.mediaCalls);
  const show=async(number=0,kind='page',shift=0)=>page.evaluate(({number,kind,shift})=>window.scene(number,kind,shift),{number,kind,shift});
  const count=async expected=>dialog.getByText(`${expected} ${expected===1?'sheet':'sheets'} captured`,{exact:true}).waitFor({timeout:120000});
+ await page.evaluate(()=>window.useSharpStill=true);
  await show(1,'blurred');
  await dialog.getByLabel('Detected document',{exact:true}).waitFor({timeout:30000});
- await page.waitForTimeout(1800);
- assert.equal(await page.evaluate(()=>window.stillAttempts),0,'blurred stationary page must not trigger a still photo');
- assert.match(await dialog.getByRole('status').innerText(),/focus|steady|contrast|whole/i);
- await show(1);await count(1);
+ await count(1);
+ assert.equal(await page.evaluate(()=>window.stillAttempts),1,'soft preview should trigger a candidate still without Capture taps');
+ await page.evaluate(()=>window.useSharpStill=false);
  const outline=dialog.getByLabel('Detected document',{exact:true});
  await outline.waitFor();
  await page.waitForFunction(()=>document.querySelector('svg[aria-label="Detected document"]')?.getAttribute('data-state')==='captured',null,{timeout:10000});
@@ -110,6 +111,12 @@ try{
   await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
   assert.equal(await page.evaluate(()=>window.stillAttempts),2,'two real still photos must occur without shutter taps');
   assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'slow capture must retain one camera stream');
+  await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:30000});
+  await show(3,'blurred');
+  await dialog.getByRole('alert').filter({hasText:/blurry|detail|focus/i}).waitFor({timeout:30000});
+  assert.equal(await dialog.getByText('2 sheets captured',{exact:true}).count(),1,'a genuinely blurred photo must never be added');
+  assert.equal(await page.evaluate(()=>window.stillAttempts),3,'actual blur is validated after taking a candidate');
+  await dialog.getByRole('link',{name:'Download rejected original',exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Finish Scanning',exact:true}).click();
   dialog=page.getByRole('dialog',{name:'Review scanned sheets',exact:true});await dialog.waitFor();
   assert.equal(await dialog.getByRole('article').count(),2);
