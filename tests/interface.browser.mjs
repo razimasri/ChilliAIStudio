@@ -1,3 +1,4 @@
+import { loadSample } from './helpers/loadSample.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'vite';
@@ -68,8 +69,7 @@ try {
         .evaluate((el) => el === document.activeElement),
       true,
     );
-    await page
-      .getByLabel('Load sample', { exact: true }).selectOption('cambridge');
+    await loadSample(page, 'cambridge');
     await page.getByTitle('Rotate 90°').first().waitFor();
     const proceed = page.getByRole('button', {
       name: 'Continue to calibration',
@@ -142,8 +142,7 @@ try {
       fullPage: true,
     });
     await page.getByRole('button', { name: 'Clear pages & names' }).click();
-    await page.getByLabel('Load sample', { exact: true }).waitFor();
-    await page.getByLabel('Load sample', { exact: true }).selectOption('ibdp');
+    await loadSample(page, 'ibdp');
     await page.getByTitle('Rotate 90°').first().waitFor();
     assert.equal(
       (await page.getByLabel('Answer key', { exact: true }).inputValue())

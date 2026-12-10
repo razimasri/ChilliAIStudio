@@ -1,3 +1,4 @@
+import { loadSample } from './helpers/loadSample.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
@@ -15,8 +16,7 @@ try {
     reducedMotion: 'reduce',
   });
   await page.goto(server.resolvedUrls.local[0]);
-  await page
-    .getByLabel('Load sample', { exact: true }).selectOption('cambridge');
+  await loadSample(page, 'cambridge');
   const proceed = page.getByRole('button', { name: 'Continue to calibration' });
   await proceed.waitFor();
   await page.waitForFunction(() =>

@@ -42,3 +42,6 @@ References were checked across source, workers, test fixtures, scripts and docs.
 Passed: local Markdown/image links, package-script targets, manifest/lockfile dependency parity, active asset references and unchanged SIMD SHA-256 sums. TypeScript unused-declaration checking, the production build, help, branding, SIMD runtime, calibration-session/authority and built GitHub Pages regressions passed. The retained PDF inspector also ran against the bundled IB sample. The Pages test covers real sample loading, confirmed native calibration, PDF and marking assets, watermark and report logos under a project subpath.
 
 No per-page timing benchmarks or full-cohort OMR benchmarks are required for this cleanup. Existing benchmark data is preserved rather than regenerated. Physical-phone calibration failure remains a separate unresolved investigation.
+
+
+The subsequent banner/Guide update deliberately restores `public/icons/Banner.png` from the retained original artwork because it now has active setup/About references. Samples now load through Guide. The removal totals above describe this cleanup's original base; they do not prohibit deploying artwork when the interface uses it.

@@ -1,3 +1,4 @@
+import { loadSample, openGuide } from './helpers/loadSample.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
@@ -14,7 +15,10 @@ try {
     const page=await browser.newPage({viewport,reducedMotion:'reduce'});
     await page.goto(server.resolvedUrls.local[0]);
     const samples=page.getByRole('combobox',{name:'Load sample',exact:true});
-    assert.equal(await samples.inputValue(),'','Sample picker is compact and unselected');
+    assert.equal(await samples.count(),0,'Samples belong inside Guide, not the setup panel');
+    const banner=page.getByRole('img',{name:'ChilliMark banner',exact:true});await banner.waitFor();
+    await page.waitForFunction(()=>Array.from(document.images).some(image=>image.alt==='ChilliMark banner'&&image.naturalWidth===1150));
+    const brand=await banner.boundingBox();assert.ok(brand.width>viewport.width*.5&&brand.width/brand.height>4,'Wide banner must keep its full shape');
     assert.equal(await page.getByLabel('Parallel marking',{exact:true}).count(),0,'Worker count is automatic');
     const png=await page.evaluate(()=>{
       const c=document.createElement('canvas');c.width=800;c.height=1100;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,800,1100);ctx.fillStyle='black';ctx.font='40px sans-serif';ctx.fillText('Answer sheet',70,110);for(let y=300;y<950;y+=55)for(let x=150;x<600;x+=100)ctx.strokeRect(x,y,55,35);return c.toDataURL().split(',')[1];
@@ -66,13 +70,26 @@ try {
       return route.fulfill({contentType:'application/pdf',body:sampleBytes});
     });
     for(const [choice,answers,name] of [['cambridge',27,'IGSample.pdf'],['ibdp',30,'IBSample.pdf']]){
-      await samples.selectOption(choice);
+      await loadSample(page,choice);
       await page.waitForFunction(length=>document.querySelector('#answer-key')?.value.length===length,answers);
       await page.getByRole('heading',{name:'Loaded pages (1)',exact:true}).waitFor();
+      await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam pages');
       assert.ok(requests.at(-1).endsWith(name),'Dropdown requests the selected sample');
-      assert.equal(await samples.inputValue(),'','Picker returns to Load sample for the next choice');
+      assert.equal(await samples.count(),0,'Successful sample returns to the uncluttered setup');
     }
+    // Failure keeps the current exam; closing a pending sample cancels replacement.
+    await page.route('**/samples/IGSample.pdf',route=>route.fulfill({status:503,body:'unavailable'}));
+    const guide=await openGuide(page);await guide.getByLabel('Load sample',{exact:true}).selectOption('cambridge');
+    await guide.getByRole('alert').waitFor();
+    assert.equal((await page.getByLabel('Answer key',{exact:true}).inputValue()).length,30,'Failed sample preserves the prior setup');
+    await guide.getByRole('button',{name:'Close guide',exact:true}).click();
+    let release;const held=new Promise(resolve=>{release=resolve;});let startedResolve;const started=new Promise(resolve=>{startedResolve=resolve;});
+    await page.route('**/samples/IGSample.pdf',async route=>{startedResolve();await held;await route.fulfill({contentType:'application/pdf',body:sampleBytes}).catch(()=>{});});
+    const cancelGuide=await openGuide(page);await cancelGuide.getByLabel('Load sample',{exact:true}).selectOption('cambridge');await started;
+    await page.keyboard.press('Escape');release();await cancelGuide.waitFor({state:'detached'});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal((await page.getByLabel('Answer key',{exact:true}).inputValue()).length,30,'Cancelled sample cannot overwrite the prior setup');
     await page.close();
   }
-  console.log('Desktop/mobile setup: compact sample dropdown loads both schemes with 27/30 answers, no worker selector, file/preview/focus/append/rotate, readiness and viewport checks passed.');
+  console.log('Desktop/mobile setup: Guide sample dropdown loads both schemes, supports failure/cancellation, wide banner displays with 27/30 answers, no worker selector, file/preview/focus/append/rotate, readiness and viewport checks passed.');
 }finally{await browser.close();await server.close();}

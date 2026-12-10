@@ -1,4 +1,4 @@
-<img src="public/icons/printmark.png" alt="ChilliMark logo" width="112">
+<img src="public/icons/Banner.png" alt="ChilliMark banner" width="900">
 
 # ChilliMark — v2.7 Birdseye
 
@@ -8,7 +8,7 @@ ChilliMark marks compatible IBDP and Cambridge IGCSE multiple-choice answer shee
 
 ## Mark an exam
 
-1. **Add scans.** Choose PDF, PNG or JPEG files, use the camera icon for Auto Scan, or choose **Load sample**. Loaded page thumbnails come first; **Add or replace scans** collapses below them. A personal upload replaces a sample and clears its names and answer key.
+1. **Add scans.** Choose PDF, PNG or JPEG files, use the camera icon for Auto Scan, or open **Guide → Load sample**. Loaded page thumbnails come first; **Add or replace scans** collapses below them. A personal upload replaces a sample and clears its names and answer key.
 2. **Enter the key and names.** The key defines the assessed questions, even if the sheet has more printed rows. Names are optional; otherwise use one per page in scan order. Samples supply 27 IGCSE or 30 IBDP answers.
 3. **Confirm the question area.** Review the suggested outline or draw around the complete answer grid. Draw, Pan, zoom and Fit work with mouse, finger and pen. Nothing submits native calibration until you choose **Next: Select Box** or open the Empty box stage. Changing an alignment setting also waits for confirmation.
 4. **Check an empty box.** Review the suggested box, or draw around one unmarked response box with a little surrounding space. The full-resolution image and native measurement validate it. Choose **Mark Exams** when the box is ready.
