@@ -264,8 +264,7 @@ try {
     };
   });
   await page
-    .getByRole('button', { name: 'Load Cambridge IGCSE Sample' })
-    .click();
+    .getByLabel('Load sample', { exact: true }).selectOption('cambridge');
   await page.getByTitle('Rotate 90°').first().waitFor();
   assert.equal(await page.getByTitle('Rotate 90°').count(), 14);
   await page.locator('img[alt="Page 1"][src^="blob:"]').waitFor();

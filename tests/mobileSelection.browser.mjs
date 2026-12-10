@@ -7,7 +7,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,ar
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  await page.goto(server.resolvedUrls.local[0]);
- await page.getByRole('button',{name:'Load IBDP Sample',exact:true}).click();
+ await page.getByLabel('Load sample', { exact: true }).selectOption('ibdp');
  const proceed=page.getByRole('button',{name:'Continue to calibration',exact:true});await proceed.click({timeout:120000});
  const canvas=page.getByLabel('Question area selection',{exact:true});await canvas.waitFor({timeout:120000});
  const workspace=page.getByRole('region',{name:'Scan workspace',exact:true});

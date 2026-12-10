@@ -67,23 +67,13 @@ try {
       true,
     );
     await page
-      .getByRole('button', { name: 'Load Cambridge IGCSE Sample' })
-      .click();
+      .getByLabel('Load sample', { exact: true }).selectOption('cambridge');
     await page.getByTitle('Rotate 90°').first().waitFor();
     const proceed = page.getByRole('button', {
       name: 'Continue to calibration',
       exact: true,
     });
-    await page
-      .getByLabel('Parallel marking', { exact: true })
-      .selectOption('4');
-    assert.equal(
-      await page.getByLabel('Parallel marking', { exact: true }).inputValue(),
-      '4',
-    );
-    await page
-      .getByLabel('Parallel marking', { exact: true })
-      .selectOption('auto');
+    assert.equal(await page.getByLabel('Parallel marking', { exact: true }).count(), 0);
     await proceed.waitFor();
     assert.equal(await proceed.isEnabled(), true);
     assert.equal(
@@ -150,8 +140,8 @@ try {
       fullPage: true,
     });
     await page.getByRole('button', { name: 'Clear pages & names' }).click();
-    await page.getByText('Try a sample', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Load IBDP Sample' }).click();
+    await page.getByLabel('Load sample', { exact: true }).waitFor();
+    await page.getByLabel('Load sample', { exact: true }).selectOption('ibdp');
     await page.getByTitle('Rotate 90°').first().waitFor();
     assert.equal(
       (await page.getByLabel('Answer key', { exact: true }).inputValue())

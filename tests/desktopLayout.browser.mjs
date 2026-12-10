@@ -16,8 +16,7 @@ try {
   });
   await page.goto(server.resolvedUrls.local[0]);
   await page
-    .getByRole('button', { name: 'Load Cambridge IGCSE Sample' })
-    .click();
+    .getByLabel('Load sample', { exact: true }).selectOption('cambridge');
   const proceed = page.getByRole('button', { name: 'Continue to calibration' });
   await proceed.waitFor();
   await page.waitForFunction(() =>
