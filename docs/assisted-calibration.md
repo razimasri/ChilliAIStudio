@@ -34,7 +34,7 @@ Measured in Chromium on the development machine; these are not physical-phone ti
 | Four negative documents | All Unknown; no false positives in this finite set |
 | Low-resolution detector, 25-page run | Median 36.2 ms; maximum 78.5 ms |
 | Additional native empty-box validation | Median 4.0 ms; maximum 31.5 ms |
-| Suggestion arrival after preview paint, UI runs | Approximately 100–132 ms |
+| Suggestion arrival after preview paint, UI runs | Approximately 100–145 ms |
 
 Variants cover headers, displacement, scale, skew, dim lighting, reduced resolution, annotations, crossed columns, blank/heavily marked grids and simulated perspective correction. IGCSE at 88% scale, 3° skew and 65% resolution, plus the synthetic blank IBDP grid, stayed manual. This intentionally favors precision; it does not demonstrate robust recognition of every camera photograph.
 
@@ -69,3 +69,13 @@ Browser checks used `CHROMIUM_PATH=/usr/bin/chromium`; the Python comparison in 
 These samples are related to the supplied references, not independent external validation. Unknown is an expected, reversible manual path. This is not a universal form recognizer.
 
 The current attachment contained the ZIP and specification. `Bill.webp` and `Charlie.webp` were mentioned but not attached; their exact annotated images could not be tested. Synthetic changed headers/annotations supplement the bundled 14-page IGCSE and 11-page IBDP PDFs, but are not a substitute for those photos or physical-camera validation.
+
+## Worker failure containment
+
+A phone reported “Could not initialize background calibration”, including on the bundled samples. That text comes from a fatal worker event, not a rejected alignment contour. The same deployed sample completed in development desktop Chromium; the underlying reason for the physical phone's worker failure has not been established.
+
+Optional preview decoding/recognition and suggested-box validation now have their own error boundaries. Warming and preview analysis do not allocate the native output canvases. A failed warm-up skips further optional recognition. If the native preparation worker crashes, the client terminates it and makes one fresh attempt with the same image and alignment mode, omitting the optional suggestion. This is the same SIMD engine and the same marking kernel. Genuine alignment errors, manual box rejections and cancellation do not trigger that retry.
+
+A second native worker failure is reported with the actual browser message where available, plus an inline **Retry preparation** action which preserves the question-area selection. Alignment guidance appears only for a real alignment rejection. Permanent browser or hosting failures remain visible; recovery does not loop indefinitely.
+
+`npm run test:calibration-recovery` injects warm-up crashes, preview crashes, invalid preview images, invalid suggested boxes, a native worker crash and a repeated native crash with manual retry in a 390×844 browser viewport. `test:calibration-session` checks bounded recovery, unchanged input/mode, discarded optional suggestions and distinct alignment rejection. These are failure-injection checks, not a physical-phone reproduction.

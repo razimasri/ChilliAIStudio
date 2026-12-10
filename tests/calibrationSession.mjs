@@ -110,3 +110,52 @@ await assert.rejects(client.measure(params, area, signal));
 console.log(
   'Calibration session: one worker/Mat across retries, cancellation recovery, stale-reply rejection and disposal passed.',
 );
+// A fatal worker event during native preparation gets one clean, unassisted
+// attempt, while real scan/box rejections and cancellation never get retried.
+const recovering = new CalibrationClient();
+const withSuggestion = { kind: 'igcse', candidates: [] };
+const start = workers.length;
+const native = recovering.prepare(
+  input,
+  signal,
+  () => {},
+  'skip',
+  withSuggestion,
+);
+workers[start].onerror({ message: 'Worker was terminated' });
+await Promise.resolve();
+assert.equal(workers.length, start + 2);
+assert.equal(workers[start].terminated, true);
+assert.equal(workers[start + 1].requests[0].input, input);
+assert.equal(workers[start + 1].requests[0].mode, 'skip');
+assert.equal(workers[start + 1].requests[0].suggestion, undefined);
+workers[start + 1].reply({ type: 'ready', image: aligned });
+await native;
+recovering.dispose();
+const failed = new CalibrationClient();
+const failureStart = workers.length;
+const twice = failed.prepare(input, signal, () => {});
+workers[failureStart].onerror({ message: 'first crash' });
+await Promise.resolve();
+workers[failureStart + 1].onerror({ message: 'second crash' });
+await assert.rejects(twice, /second crash/);
+assert.equal(workers.length, failureStart + 2, 'Recovery is bounded');
+failed.dispose();
+const rejected = new CalibrationClient();
+const rejectionStart = workers.length;
+const alignment = rejected.prepare(input, signal, () => {});
+workers[rejectionStart].reply({
+  type: 'error',
+  message: 'No alignment contour',
+  code: 'alignment',
+});
+await assert.rejects(alignment, (error) => error.name === 'AlignmentError');
+assert.equal(
+  workers.length,
+  rejectionStart + 1,
+  'No automatic retry or mode change for alignment rejection',
+);
+rejected.dispose();
+console.log(
+  'Fatal native worker recovery is bounded, keeps pixels/mode and omits optional suggestions; alignment failures remain distinct.',
+);
