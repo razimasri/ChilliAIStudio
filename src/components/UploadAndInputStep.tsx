@@ -10,7 +10,6 @@ import {
   releaseUnusedSources,
   PdfProgressInfo,
 } from '../utils/pdfProcessor';
-import { REAL_SAMPLE_CONFIGS } from '../utils/sampleData';
 import { rotateScanImage } from '../utils/omrEngine';
 import type { BatchPage } from '../utils/camera/batchCapture';
 import { PdfLoadingOverlay } from './PdfLoadingOverlay';
@@ -179,101 +178,6 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
     onFilesChange(updatedFiles);
   };
 
-  const handleLoadDemo = async (
-    variant: 'cambridge' | 'ibdp' = 'cambridge',
-  ) => {
-    setIsLoadingFile(true);
-    setErrorMsg(null);
-    const sample = REAL_SAMPLE_CONFIGS[variant];
-    const fileName = sample.name;
-    const filePath = publicAsset(`samples/${fileName}`);
-
-    setPdfProgress({
-      stage: 'reading',
-      fileName,
-      currentPage: 1,
-      totalPages: 1,
-      percent: 10,
-      message: `Loading authentic sample file ${fileName}...`,
-    });
-
-    try {
-      const response = await fetch(filePath);
-      if (!response.ok) {
-        throw new Error(`Failed to load ${fileName} (${response.statusText})`);
-      }
-      const blob = await response.blob();
-      const file = new File([blob], fileName, { type: 'application/pdf' });
-
-      const loadedPages = await loadExamFile(file, (info) => {
-        setPdfProgress(info);
-      });
-
-      onFilesChange(loadedPages.map((page) => ({ ...page, isSample: true })));
-
-      const sampleNames = [
-        'Tanner Moore',
-        'Emily Hunt',
-        'Foster Holmes',
-        'Bailey Alexander',
-        'Clara Oswald',
-        'Arthur Pendelton',
-        'Maya Lin',
-        'David Chen',
-        'Sophia Rodriguez',
-        'Lucas Vance',
-        'Hannah Abbott',
-        'George Weasley',
-        'Fred Weasley',
-        'Neville Longbottom',
-      ];
-      const pageNames = sampleNames.slice(0, loadedPages.length);
-      onStudentNamesChange(pageNames.join('\n'));
-
-      const sampleKey = sample.answerKey;
-      onAnswerKeyChange(sampleKey);
-
-      const keyObj: Record<number, string> = {};
-      for (let i = 0; i < sampleKey.length; i++) {
-        keyObj[i] = sampleKey[i];
-      }
-
-      onParamsChange({
-        ...params,
-        x1: 0,
-        y1: 0,
-        x2: 0,
-        y2: 0,
-        box_x1: 0,
-        box_y1: 0,
-        box_x2: 0,
-        box_y2: 0,
-        w: 0,
-        h: 0,
-        key: keyObj,
-        names: pageNames,
-        totalQuestions: sampleKey.length,
-      });
-
-      setPdfProgress({
-        stage: 'completed',
-        fileName,
-        currentPage: loadedPages.length,
-        totalPages: loadedPages.length,
-        percent: 100,
-        message: `Successfully loaded ${loadedPages.length} scanned pages from ${fileName}!`,
-      });
-    } catch (err: unknown) {
-      console.error(err);
-      setErrorMsg(
-        err instanceof Error ? err.message : `Failed to load ${fileName}`,
-      );
-    } finally {
-      setIsLoadingFile(false);
-      setPdfProgress(null);
-    }
-  };
-
   const namesMatch = studentCount === 0 || studentCount === files.length;
   const ready =
     files.length > 0 && parsedKey.length > 0 && namesMatch && !isLoadingFile;
@@ -332,39 +236,19 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
           fileCount={files.length || 1}
         />
       )}
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#571622] bg-[#240c10] p-4 sm:p-5">
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="rounded-lg bg-white p-2">
-              <img
-                src={publicAsset('icons/printmark.png')}
-                alt="ChilliMark"
-                className={files.length ? 'w-10 h-10 object-contain' : 'w-12 h-12 object-contain'}
-              />
-            </span>
-            <span className="text-sm text-[#f3b0ba]">
-              v{APP_VERSION} {RELEASE_NAME}
-            </span>
-          </div>
-          <p className="mt-2 text-sm text-[#b1a1a4]">
+      <div className="rounded-2xl border border-[#571622] bg-[#240c10] p-4 sm:p-5 space-y-3">
+        <img
+          src={publicAsset('icons/Banner.png')}
+          alt="ChilliMark banner"
+          className={`block h-auto w-full rounded-xl bg-white p-2 sm:p-3 ${files.length ? 'max-w-md' : 'max-w-4xl mx-auto'}`}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-[#b1a1a4]">
             {files.length
               ? 'Check your names and answer key, then continue to calibration.'
-              : 'Load your answer sheets to get started.'}
+              : 'Load your answer sheets to get started. Samples are in the Guide.'}
           </p>
-        </div>
-        <div className="relative shrink-0">
-          <select
-            aria-label="Load sample"
-            value=""
-            disabled={isLoadingFile}
-            onChange={event => void handleLoadDemo(event.target.value as 'cambridge' | 'ibdp')}
-            className="appearance-none w-32 min-h-11 rounded-lg bg-[#240c10] pl-1 pr-6 text-sm text-[#d8c7ca] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f3b0ba] disabled:opacity-40"
-          >
-            <option value="" disabled>Load sample</option>
-            <option value="cambridge">Cambridge IGCSE</option>
-            <option value="ibdp">IBDP</option>
-          </select>
-          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 text-[#d8c7ca]" />
+          <span className="text-sm text-[#f3b0ba]">v{APP_VERSION} {RELEASE_NAME}</span>
         </div>
       </div>
       {errorMsg && (

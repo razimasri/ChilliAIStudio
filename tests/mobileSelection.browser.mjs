@@ -1,3 +1,4 @@
+import { loadSample } from './helpers/loadSample.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -6,8 +7,10 @@ const server=await createServer({server:{host:'127.0.0.1',port:0,hmr:false}});aw
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ // This suite exercises manual guidance; an unavailable optional reference leaves that path open.
+ await page.route('**/calibration-templates/template-seeds.json',route=>route.fulfill({status:404,body:''}));
  await page.goto(server.resolvedUrls.local[0]);
- await page.getByLabel('Load sample', { exact: true }).selectOption('ibdp');
+ await loadSample(page, 'ibdp');
  const proceed=page.getByRole('button',{name:'Continue to calibration',exact:true});await proceed.click({timeout:120000});
  const canvas=page.getByLabel('Question area selection',{exact:true});await canvas.waitFor({timeout:120000});
  const workspace=page.getByRole('region',{name:'Scan workspace',exact:true});

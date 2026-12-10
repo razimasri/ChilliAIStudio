@@ -1,3 +1,4 @@
+import { loadSample } from './helpers/loadSample.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -263,8 +264,7 @@ try {
       revoke(url);
     };
   });
-  await page
-    .getByLabel('Load sample', { exact: true }).selectOption('cambridge');
+  await loadSample(page, 'cambridge');
   await page.getByTitle('Rotate 90°').first().waitFor();
   assert.equal(await page.getByTitle('Rotate 90°').count(), 14);
   await page.locator('img[alt="Page 1"][src^="blob:"]').waitFor();

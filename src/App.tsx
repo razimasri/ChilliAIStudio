@@ -29,6 +29,7 @@ import {
   preserveManualResponses,
 } from './utils/grading';
 import { calculateQuestionStats, decodeCVError } from './utils/omrEngine';
+import { loadBundledSample, type SampleVariant } from './utils/sampleData';
 
 export function App() {
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -106,6 +107,30 @@ export function App() {
   // Statistics
   const [examStats, setExamStats] = useState<QuestionStat[]>([]);
   const [showHelp, setShowHelp] = useState<boolean>(false);
+  const loadGuideSample = async (
+    variant: SampleVariant,
+    signal: AbortSignal,
+    progress: (message: string) => void,
+  ) => {
+    const sample = await loadBundledSample(variant, signal, progress);
+    signal.throwIfAborted();
+    setStudentNamesText(sample.names.join('\n'));
+    setAnswerKeyText(sample.answerKey);
+    setFiles(sample.pages);
+    setParams(previous => ({
+      ...previous,
+      x1: 0, y1: 0, x2: 0, y2: 0,
+      box_x1: 0, box_y1: 0, box_x2: 0, box_y2: 0,
+      w: 0, h: 0,
+      columnLayout: undefined,
+      templateDataUrl: undefined,
+      alignmentReferencePreview: undefined,
+      questionAreaFrame: 'preview',
+      key: Object.fromEntries([...sample.answerKey].map((answer, index) => [index, answer])),
+      names: sample.names,
+      totalQuestions: sample.answerKey.length,
+    }));
+  };
 
   // Parse candidate names list matching Python clean_names
   const getCandidateNames = (): string[] => {
@@ -542,7 +567,7 @@ export function App() {
       )}
 
       {/* Help & Guide Modal */}
-      {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+      {showHelp && <HelpModal onClose={() => setShowHelp(false)} onLoadSample={currentStep === 1 ? loadGuideSample : undefined} />}
     </div>
   );
 }
