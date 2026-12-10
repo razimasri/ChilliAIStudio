@@ -2,13 +2,20 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {createServer} from 'vite';
+import {PDFDocument} from 'pdf-lib';
 const server=await createServer({server:{host:'127.0.0.1',port:0,hmr:false}});await server.listen();
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
 try {
+  // Exercise real sample loading without rasterising the full bundled cohorts.
+  const sample=await PDFDocument.create();sample.addPage([595,842]).drawText('Sample answer sheet');
+  const sampleBytes=Buffer.from(await sample.save());
   await mkdir('/workspace/work/benchmark-results/ui',{recursive:true});
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
     const page=await browser.newPage({viewport,reducedMotion:'reduce'});
     await page.goto(server.resolvedUrls.local[0]);
+    const samples=page.getByRole('combobox',{name:'Load sample',exact:true});
+    assert.equal(await samples.inputValue(),'','Sample picker is compact and unselected');
+    assert.equal(await page.getByLabel('Parallel marking',{exact:true}).count(),0,'Worker count is automatic');
     const png=await page.evaluate(()=>{
       const c=document.createElement('canvas');c.width=800;c.height=1100;const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,800,1100);ctx.fillStyle='black';ctx.font='40px sans-serif';ctx.fillText('Answer sheet',70,110);for(let y=300;y<950;y+=55)for(let x=150;x<600;x+=100)ctx.strokeRect(x,y,55,35);return c.toDataURL().split(',')[1];
     });
@@ -53,7 +60,19 @@ try {
     await page.getByRole('button',{name:'Choose files',exact:true}).waitFor();
     assert.equal(await toggle.count(),0,'Empty setup exposes sources without another click');
     await page.screenshot({path:`/workspace/work/benchmark-results/ui/setup-${viewport.width}.png`});
+    const requests=[];
+    await page.route('**/samples/*.pdf',route=>{
+      requests.push(new URL(route.request().url()).pathname);
+      return route.fulfill({contentType:'application/pdf',body:sampleBytes});
+    });
+    for(const [choice,answers,name] of [['cambridge',27,'IGSample.pdf'],['ibdp',30,'IBSample.pdf']]){
+      await samples.selectOption(choice);
+      await page.waitForFunction(length=>document.querySelector('#answer-key')?.value.length===length,answers);
+      await page.getByRole('heading',{name:'Loaded pages (1)',exact:true}).waitFor();
+      assert.ok(requests.at(-1).endsWith(name),'Dropdown requests the selected sample');
+      assert.equal(await samples.inputValue(),'','Picker returns to Load sample for the next choice');
+    }
     await page.close();
   }
-  console.log('Desktop/mobile setup: previews precede upload, new-page focus, append/rotate/preview, green progression, readiness and viewport checks passed.');
+  console.log('Desktop/mobile setup: compact sample dropdown loads both schemes with 27/30 answers, no worker selector, file/preview/focus/append/rotate, readiness and viewport checks passed.');
 }finally{await browser.close();await server.close();}

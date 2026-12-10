@@ -4,7 +4,7 @@ import { Dialog } from './Dialog';
 import { APP_VERSION, RELEASE_NAME } from '../utils/release';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Upload, Trash2, Eye, RotateCw, Camera, ChevronDown } from 'lucide-react';
-import { ExamFile, CalibrationParams, MarkingConcurrency } from '../types';
+import { ExamFile, CalibrationParams } from '../types';
 import {
   loadExamFile,
   releaseUnusedSources,
@@ -28,8 +28,6 @@ interface UploadAndInputStepProps {
   params: CalibrationParams;
   onParamsChange: (params: CalibrationParams) => void;
   onContinue: () => void;
-  markingConcurrency: MarkingConcurrency;
-  onMarkingConcurrencyChange: (value: MarkingConcurrency) => void;
 }
 
 export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
@@ -42,8 +40,6 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
   params,
   onParamsChange,
   onContinue,
-  markingConcurrency,
-  onMarkingConcurrencyChange,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [isLoadingFile, setIsLoadingFile] = useState(false);
@@ -336,8 +332,8 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
           fileCount={files.length || 1}
         />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#571622] bg-[#240c10] p-4 sm:p-5">
-        <div>
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#571622] bg-[#240c10] p-4 sm:p-5">
+        <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <span className="rounded-lg bg-white p-2">
               <img
@@ -356,30 +352,20 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
               : 'Load your answer sheets to get started.'}
           </p>
         </div>
-        <details
-          className="sample-picker"
-          open={files.length === 0 ? true : undefined}
-        >
-          <summary className="cursor-pointer min-h-11 flex items-center text-sm text-[#d8c7ca]">
-            {files.length ? 'Replace with a sample' : 'Try a sample'}
-          </summary>
-          <div className="flex flex-wrap gap-2 mt-2">
-            <button
-              onClick={() => handleLoadDemo('cambridge')}
-              disabled={isLoadingFile}
-              className="btn btn-secondary text-sm"
-            >
-              Load Cambridge IGCSE Sample
-            </button>
-            <button
-              onClick={() => handleLoadDemo('ibdp')}
-              disabled={isLoadingFile}
-              className="btn btn-secondary text-sm"
-            >
-              Load IBDP Sample
-            </button>
-          </div>
-        </details>
+        <div className="relative shrink-0">
+          <select
+            aria-label="Load sample"
+            value=""
+            disabled={isLoadingFile}
+            onChange={event => void handleLoadDemo(event.target.value as 'cambridge' | 'ibdp')}
+            className="appearance-none w-32 min-h-11 rounded-lg bg-[#240c10] pl-1 pr-6 text-sm text-[#d8c7ca] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f3b0ba] disabled:opacity-40"
+          >
+            <option value="" disabled>Load sample</option>
+            <option value="cambridge">Cambridge IGCSE</option>
+            <option value="ibdp">IBDP</option>
+          </select>
+          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 w-4 h-4 text-[#d8c7ca]" />
+        </div>
       </div>
       {errorMsg && (
         <div
@@ -621,34 +607,6 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
             />
             <p id="key-help" className="text-sm text-[#b1a1a4] mt-1">
               One letter per question. Spaces and line breaks are ignored.
-            </p>
-          </div>
-          <div className="border-t border-[#571622] pt-4 space-y-2">
-            <label htmlFor="marking-workers" className="font-semibold block">
-              Parallel marking
-            </label>
-            <select
-              id="marking-workers"
-              value={markingConcurrency}
-              onChange={(event) =>
-                onMarkingConcurrencyChange(
-                  event.target.value === 'auto'
-                    ? 'auto'
-                    : (Number(event.target.value) as 1 | 2 | 4),
-                )
-              }
-              className="min-h-11 rounded-xl border border-[#571622] bg-[#18090b] p-2 text-base w-full"
-              aria-describedby="workers-help"
-            >
-              <option value="auto">Auto (adapts to this exam)</option>
-              <option value="1">1 worker</option>
-              <option value="2">2 workers</option>
-              <option value="4">4 workers</option>
-            </select>
-            <p id="workers-help" className="text-sm text-[#b1a1a4]">
-              Auto uses CPU, memory and scan size to set a limit. On longer
-              exams it measures throughput before keeping extra workers.
-              More workers use more memory.
             </p>
           </div>
         </section>

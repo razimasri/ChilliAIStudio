@@ -40,7 +40,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({contentType:'text/css',body:''}));
   await page.goto(origin + base);
-  await page.getByRole('button', {name:'Load IBDP Sample', exact:true}).click();
+  await page.getByLabel('Load sample', { exact: true }).selectOption('ibdp');
   const proceed = page.getByRole('button', {name:'Continue to calibration', exact:true});
   await proceed.waitFor({timeout:120000});
   await page.waitForFunction(() => Array.from(document.images).some(image => image.src.includes('icons/') && image.complete && image.naturalWidth > 0));
