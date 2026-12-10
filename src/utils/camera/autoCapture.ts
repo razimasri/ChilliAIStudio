@@ -1,6 +1,7 @@
 import type { Corners, Point } from './geometry';
 export const AUTO_INTERVAL = 250;
 export const AUTO_HOLD_MS = 750;
+export const AUTO_CAPTURE_COOLDOWN_MS = 5000;
 const MIN_OBSERVATIONS = 3;
 const MAX_OBSERVATIONS = 8;
 // Fractions of the document's shorter edge, measured in image pixels. These
@@ -20,7 +21,7 @@ export interface SceneQuality {
   perspective: number;
 }
 export interface SceneFrame { width: number; height: number; corners?: Corners; pixels: Uint8Array; quality?: SceneQuality }
-export type AutoState = 'READY' | 'DETECTING' | 'CAPTURING' | 'WAITING_FOR_REMOVAL';
+export type AutoState = 'READY' | 'DETECTING' | 'CAPTURING' | 'COOLDOWN';
 export interface AutoDecision {
   state: AutoState;
   message: string;
@@ -31,7 +32,7 @@ export interface AutoDecision {
   /** The preview is soft; verify focus on the actual photograph. */
   focusPending?: boolean;
 }
-/** Small colour thumbnail. Kept only for the current stability/removal decision. */
+/** Small colour thumbnail. Kept only for the current stability decision. */
 export function scenePixels(frame: ImageData): Uint8Array {
   const output = new Uint8Array(COLS * ROWS * 3);
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
@@ -50,14 +51,6 @@ export function scenePixels(frame: ImageData): Uint8Array {
   return output;
 }
 function median(values: number[]) { values.sort((a, b) => a - b); return values[Math.floor(values.length / 2)] || 0; }
-function border(pixels: Uint8Array): number[] {
-  return [0, 1, 2].map(c => {
-    const values: number[] = [];
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
-      if (x === 0 || x === COLS - 1 || y === 0 || y === ROWS - 1) values.push(pixels[(y * COLS + x) * 3 + c]);
-    return median(values);
-  });
-}
 function inside(p: Point, corners: Corners) {
   return corners.every((a, i) => { const b = corners[(i + 1) % 4]; return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0; });
 }
@@ -102,18 +95,9 @@ function pageMotion(a: SceneFrame, b: SceneFrame): number {
 }
 /** Same handheld tolerance for live observations and the fresh pre-shutter check. */
 export function pageMoved(a: SceneFrame, b: SceneFrame): boolean { return pageMotion(a, b) > STEP_MOTION; }
-function changed(a: Uint8Array, b: Uint8Array, offset = [0, 0, 0], mask?: Corners, intensityThreshold = 14) {
-  let differences = 0, count = 0;
-  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-    if (mask && !inside({ x: x / (COLS - 1), y: y / (ROWS - 1) }, mask)) continue;
-    const i = (y * COLS + x) * 3; count++;
-    if ([0, 1, 2].some(c => Math.abs(a[i + c] - b[i + c] - offset[c]) > intensityThreshold)) differences++;
-  }
-  return differences / Math.max(1, count);
-}
 /** Detect broad occlusion/lighting changes, not print moving between sparse
  * thumbnail pixels. Medians in coarse cells ignore thin text/answer-grid edges.
- * The separate corner history judges motion; removal keeps its stricter checks.
+ * The separate corner history judges motion.
  */
 function pageChanged(current: SceneFrame, previous: SceneFrame): boolean {
   if (!current.corners || !previous.corners) return true;
@@ -139,24 +123,11 @@ function pageChanged(current: SceneFrame, previous: SceneFrame): boolean {
   const populated=cells.filter(cell=>cell[0].length>=4);
   return !populated.length || populated.filter(cell=>cell.some((values,c)=>Math.abs(median(values)-offset[c])>35)).length/populated.length>=.25;
 }
-function paperContrast(frame: SceneFrame): number {
-  if (!frame.corners) return 100;
-  const paper: number[][] = [[],[],[]], desk = border(frame.pixels);
-  for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++) {
-    if(!inside({x:x/(COLS-1),y:y/(ROWS-1)},frame.corners))continue;
-    for(let c=0;c<3;c++)paper[c].push(frame.pixels[(y*COLS+x)*3+c]);
-  }
-  return Math.max(...paper.map((values,c)=>Math.abs(median(values)-desk[c])));
-}
-/** Pure deterministic gate. Failed edge detection alone can never unlock a captured page. */
+/** Pure deterministic gate with an explicit five-second interval between captures. */
 export class AutoCaptureGate {
   state: AutoState = 'READY';
   private observations: { frame: SceneFrame; time: number }[] = [];
-  private candidate?: SceneFrame;
-  private captured?: SceneFrame;
-  private background?: Uint8Array;
-  private backgroundColour?: number[];
-  private clearSince?: number;
+  private cooldownUntil = 0;
   private lastTime = 0;
   private retryAfter = 0;
   private message = 'Place sheet in view';
@@ -165,51 +136,22 @@ export class AutoCaptureGate {
   private progress = 0;
   private focusPending = false;
   setPaused(paused: boolean) { this.paused = paused; this.resetTiming(); }
-  private resetTiming() { this.ready = false; this.progress = 0; this.focusPending = false; this.observations = []; this.clearSince = undefined; this.lastTime = 0; }
+  private resetTiming() { this.ready = false; this.progress = 0; this.focusPending = false; this.observations = []; this.lastTime = 0; }
   private decision(capture = false): AutoDecision { return { state: this.state, message: this.paused ? 'Paused' : this.message, capture, ready: !this.paused && this.ready, progress: this.paused ? 0 : this.progress, focusPending: this.focusPending }; }
-  private backgroundMatches(frame: SceneFrame, colour: number[], reference?: Uint8Array) {
-    const current = border(frame.pixels), offset = current.map((v, c) => v - colour[c]);
-    // An extreme exposure change is uncertainty, never proof that the desk is clear.
-    if (offset.some(v => Math.abs(v) > 35) || current.reduce((a, b) => a + b) < 60) return false;
-    if (reference) return changed(frame.pixels, reference, offset) < .005;
-    let foreground = 0;
-    for (let i = 0; i < frame.pixels.length; i += 3)
-      if ([0, 1, 2].some(c => Math.abs(frame.pixels[i + c] - offset[c] - colour[c]) > 24)) foreground++;
-    return foreground / (COLS * ROWS) < .005;
-  }
   observe(frame: SceneFrame, now: number, allowCapture = true): AutoDecision {
     if (this.paused || this.state === 'CAPTURING') return this.decision();
     if (now - this.lastTime > MAX_ANALYSIS_GAP_MS) this.resetTiming();
     this.lastTime = now;
-    if (this.state === 'WAITING_FOR_REMOVAL') {
-      const captured = this.captured;
-      const contrast = captured ? paperContrast(captured) : 100;
-      const removalThreshold = Math.max(4, Math.min(14, contrast * .45));
-      const before = captured ? border(captured.pixels) : [0,0,0];
-      const offset = border(frame.pixels).map((v,c)=>v-before[c]);
-      // Exposure changes are not removal. Low-contrast desks need smaller pixel
-      // differences, but also stricter exposure confidence before unlocking.
-      const exposureCertain = offset.every(v=>Math.abs(v)<=Math.min(35,Math.max(4,contrast*.45)));
-      const clear = captured && !frame.corners && this.backgroundColour && exposureCertain &&
-        this.backgroundMatches(frame, this.backgroundColour, this.background) &&
-        changed(frame.pixels, captured.pixels, offset, captured.corners, removalThreshold) >= (captured.corners ? .75 : .12);
-      if (clear) {
-        this.clearSince ??= now;
-        if (now - this.clearSince >= 1000) {
-          this.state = 'READY'; this.message = 'Ready for next sheet';
-          this.background = frame.pixels.slice(); this.backgroundColour = border(frame.pixels);
-          this.captured = undefined; this.resetTiming();
-        }
-      } else this.clearSince = undefined;
-      return this.decision();
+    if (this.state === 'COOLDOWN') {
+      if (now < this.cooldownUntil) {
+        this.message = this.cooldownMessage(now);
+        return this.decision();
+      }
+      this.state = 'READY'; this.resetTiming();
     }
     if (!frame.corners) {
       this.state = 'READY'; this.resetTiming();
-      const colour = border(frame.pixels);
-      if (this.backgroundMatches(frame, colour)) {
-        this.background = frame.pixels.slice(); this.backgroundColour = colour;
-        if (this.message !== 'Ready for next sheet') this.message = 'Place sheet in view';
-      } else this.message = 'Show whole page';
+      this.message = 'Place sheet in view';
       return this.decision();
     }
     this.state = 'DETECTING'; this.message = 'Page found — capturing shortly';
@@ -218,14 +160,6 @@ export class AutoCaptureGate {
       this.resetTiming(); this.message = feedback; return this.decision();
     }
     this.focusPending = frame.quality!.sharpness < 25;
-    const colour = border(frame.pixels);
-    // A sheet briefly filling the lens must not become the stored empty-desk reference.
-    // This runs only before capture; a removal latch never discards its reference.
-    if (this.backgroundColour && colour.some((value, c) => Math.abs(value - this.backgroundColour![c]) > 35)) {
-      this.background = undefined; this.backgroundColour = undefined;
-    }
-    // The detected boundary already supplies paper/desk contrast confidence.
-    // An extra global 40-level veto rejected valid pages on light desks.
     if (now < this.retryAfter) { this.ready = false; this.progress = 0; return this.decision(); }
     const last = this.observations[this.observations.length - 1];
     if (last && now <= last.time) return this.decision();
@@ -244,20 +178,22 @@ export class AutoCaptureGate {
     if (this.observations.length >= MIN_OBSERVATIONS && elapsed >= AUTO_HOLD_MS) {
       this.ready = true; this.progress = 1;
       if (allowCapture) {
-        this.candidate = frame; this.state = 'CAPTURING'; this.message = this.focusPending ? 'Checking focus in the full-resolution photo…' : 'Capturing…'; return this.decision(true);
+        this.state = 'CAPTURING'; this.message = this.focusPending ? 'Checking focus in the full-resolution photo…' : 'Capturing…'; return this.decision(true);
       }
       this.message = this.focusPending ? 'Preview looks soft — the photo will be checked before adding' : 'Ready to capture';
     }
     return this.decision();
   }
-  manual(frame: SceneFrame) { this.ready = true; this.progress = 1; this.candidate = frame; this.state = 'CAPTURING'; this.message = 'Capturing…'; }
-  succeeded() {
-    this.captured = this.candidate;
-    if (!this.backgroundColour && this.captured) this.backgroundColour = border(this.captured.pixels);
-    this.candidate = undefined; this.state = 'WAITING_FOR_REMOVAL'; this.message = 'Captured — remove sheet'; this.resetTiming();
+  manual() { this.ready = true; this.progress = 1; this.state = 'CAPTURING'; this.message = 'Capturing…'; }
+  private cooldownMessage(now: number) { return `Change sheet — next capture in ${Math.max(0,Math.ceil((this.cooldownUntil-now)/1000))}s`; }
+  succeeded(now: number): AutoDecision {
+    this.cooldownUntil = now + AUTO_CAPTURE_COOLDOWN_MS;
+    this.state = 'COOLDOWN'; this.message = this.cooldownMessage(now); this.resetTiming();
+    return this.decision();
   }
   failed(now: number) {
-    this.candidate = undefined; this.state = this.captured ? 'WAITING_FOR_REMOVAL' : 'DETECTING';
-    this.message = this.captured ? 'Captured — remove sheet' : 'Adjust sheet and try again'; this.retryAfter = now + 1500; this.resetTiming();
+    this.state = now < this.cooldownUntil ? 'COOLDOWN' : 'DETECTING';
+    this.message = this.state === 'COOLDOWN' ? this.cooldownMessage(now) : 'Adjust sheet and try again';
+    this.retryAfter = now + 1500; this.resetTiming();
   }
 }

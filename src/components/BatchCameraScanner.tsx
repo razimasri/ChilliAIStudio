@@ -58,6 +58,14 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
   const [status, setStatus] = useState('Opening rear camera…'), [error, setError] = useState('');
   const [rejectedPhoto, setRejectedPhoto] = useState<Blob>();
   const rejectedUrl = useUrl(rejectedPhoto);
+  const [capturePreview, setCapturePreview] = useState<BatchPage>();
+  const capturePreviewUrl = useUrl(capturePreview?.file);
+  const [loadedPreviewUrl, setLoadedPreviewUrl] = useState('');
+  useEffect(() => {
+    if (!capturePreviewUrl || loadedPreviewUrl !== capturePreviewUrl) return;
+    const timer = setTimeout(() => setCapturePreview(undefined), 1200);
+    return () => clearTimeout(timer);
+  }, [capturePreviewUrl, loadedPreviewUrl]);
   const [cameraAttempt, setCameraAttempt] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream>();
@@ -174,7 +182,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
       if (issue) throw new Error(issue);
       if (fromAutomatic && previous && pageMoved(current,previous))
         throw new Error('The camera moved before capture. Let it settle briefly and try again.');
-      gate.current.manual(current);
+      gate.current.manual();
       if (!alive.current) return;
       shutterStarted = true;
       const input = await photograph(video.current, stream.current.getVideoTracks()[0]);
@@ -186,8 +194,9 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
       const page = collectedPage(captured, input);
       setPages(current => placeCapture(current, page, replacement));
       setReplaceId(undefined); setRecentId(replacement || page.id);
-      gate.current.succeeded(); setDecision({state:gate.current.state,message:'Captured — remove sheet',capture:false,ready:false,progress:0});
-      setStatus(automatic ? 'Captured — remove sheet' : replacement ? 'Sheet replaced. Ready for the next sheet.' : 'Sheet added. Ready for the next sheet.');
+      const outcome = gate.current.succeeded(performance.now()); setDecision(outcome);
+      setCapturePreview(page);
+      setStatus(automatic ? outcome.message : replacement ? 'Sheet replaced. Ready for the next sheet.' : 'Sheet added. Ready for the next sheet.');
     } catch (err) { if (alive.current) { gate.current.failed(performance.now()); if (original) setRejectedPhoto(original); setDecision(undefined); setError(cameraError(err)); if (fromAutomatic && shutterStarted) { setPaused(true); gate.current.setPaused(true); } setStatus('No sheet added. Adjust the page and try again.'); } }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   }
@@ -211,11 +220,12 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
     finally { pending.current = false; if (alive.current) setBusy(false); }
   }
   const captureReady = ready && decision?.ready && !decision.focusPending && cameraInfo?.captureAvailable === true;
+  const captureActive = busy || decision?.state === 'CAPTURING';
   const recent = pages.find(page => page.id === recentId) || pages[pages.length - 1];
   const selectedIndex = pages.findIndex(page => page.id === selected);
   const replacementIndex = pages.findIndex(page => page.id === replaceId);
   return <Dialog titleId="batch-title" onClose={onClose} fullScreen={mode === 'camera'} className="max-w-4xl">
-    <div className={mode === 'camera' ? 'h-full min-h-0 flex flex-col gap-1 p-2 sm:p-3' : 'p-3 sm:p-5 space-y-2'}>
+    <div className={mode === 'camera' ? 'relative h-full min-h-0 flex flex-col gap-1 p-2 sm:p-3' : 'p-3 sm:p-5 space-y-2'}>
       <div className="flex shrink-0 min-h-10 items-center gap-2">
         <h2 id="batch-title" className={`font-bold ${mode === 'camera' ? 'text-base sm:text-xl' : 'text-xl'}`}>{mode === 'camera' ? automatic ? 'Auto Scan' : 'Batch Scan' : 'Review scanned sheets'}</h2>
         <div className="ml-auto flex items-center gap-1.5">
@@ -226,12 +236,12 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
       </div>
       {mode === 'camera' ? <>
         <div className="flex shrink-0 min-h-8 items-center justify-between gap-2">
-          <label className="flex items-center gap-2 min-h-8 text-xs sm:text-sm font-semibold"><input type="checkbox" checked={automatic} disabled={busy} onChange={event => { gate.current.setPaused(document.hidden); setPaused(false); if (event.target.checked) setError(''); setAutomatic(event.target.checked); setStatus(event.target.checked ? gate.current.state === 'WAITING_FOR_REMOVAL' ? 'Captured — remove sheet' : 'Hold still — automatic capture is on' : 'Manual mode — tap Capture'); }} className="w-4 h-4 accent-[#8c1529]" />Automatic capture</label>
+          <label className="flex items-center gap-2 min-h-8 text-xs sm:text-sm font-semibold"><input type="checkbox" checked={automatic} disabled={busy} onChange={event => { gate.current.setPaused(document.hidden); setPaused(false); if (event.target.checked) setError(''); setAutomatic(event.target.checked); setStatus(event.target.checked ? gate.current.state === 'COOLDOWN' ? 'Change sheet — automatic capture resumes shortly' : 'Hold still — automatic capture is on' : 'Manual mode — tap Capture'); }} className="w-4 h-4 accent-[#8c1529]" />Automatic capture</label>
           {cameraInfo?.captureAvailable === false && !pages.length && onUsePhoneCamera ? <button onClick={onUsePhoneCamera} disabled={busy} className="min-h-8 text-xs underline">Use phone camera instead</button> :
             <details className="relative text-xs">
               <summary className="min-h-8 px-2 flex items-center cursor-pointer text-[#d8c7ca]">Tips &amp; camera</summary>
               <div className="absolute right-0 top-full z-30 w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-[#571622] bg-[#240c10] p-3 shadow-xl space-y-2">
-                <p>{automatic ? 'Frame one complete page and hold it briefly. Small hand movements are fine. Remove the sheet after capture.' : 'Manual mode: frame the whole page, then tap Capture.'}</p>
+                <p>{automatic ? 'Frame one complete page and hold it briefly. Small hand movements are fine. After the preview, change sheets during the five-second countdown. There is no need to show the empty desk.' : 'Manual mode: frame the whole page, then tap Capture.'}</p>
                 {cameraInfo && <p className="text-[#b1a1a4]">{cameraInfo.stillPhotos ? 'Full-resolution photo capture' : `Video-frame capture · ${cameraInfo.width} × ${cameraInfo.height}`}{cameraInfo.warnings.length > 0 && <span className="block text-amber-200">{cameraInfo.warnings.join(' ')}</span>}</p>}
                 {!pages.length && onUsePhoneCamera && <button onClick={onUsePhoneCamera} disabled={busy} className="min-h-11 underline">Use phone camera instead</button>}
               </div>
@@ -248,14 +258,14 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
         </div>}
         <div className="relative flex-1 min-h-0 rounded-xl overflow-hidden bg-black" aria-label="Document camera view">
           <video ref={video} autoPlay muted playsInline aria-label="Live rear camera" className="w-full h-full object-contain block" />
-          {scene?.corners && <svg aria-label="Detected document" data-state={decision?.state === 'WAITING_FOR_REMOVAL' ? 'captured' : captureReady ? 'ready' : 'detecting'}
+          {scene?.corners && <svg aria-label="Detected document" data-state={captureActive ? 'capturing' : captureReady ? 'ready' : 'detecting'}
             className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${scene.width} ${scene.height}`} preserveAspectRatio="xMidYMid meet">
             <path d={`M0 0H${scene.width}V${scene.height}H0Z M${scene.corners.map(p=>`${p.x*scene.width},${p.y*scene.height}`).join('L')}Z`} fill="black" fillOpacity=".35" fillRule="evenodd" />
-            <polygon points={scene.corners.map(p=>`${p.x*scene.width},${p.y*scene.height}`).join(' ')} fill={captureReady ? '#10b981' : '#fbbf24'} fillOpacity=".08"
-              stroke={decision?.state === 'WAITING_FOR_REMOVAL' ? '#38bdf8' : captureReady ? '#34d399' : '#fbbf24'} strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            <polygon points={scene.corners.map(p=>`${p.x*scene.width},${p.y*scene.height}`).join(' ')} fill={captureActive ? '#10b981' : '#f43f5e'} fillOpacity=".08"
+              stroke={captureActive ? '#34d399' : '#f43f5e'} strokeWidth="3" vectorEffect="non-scaling-stroke" />
             {scene.corners.map((p,i)=><circle key={i} cx={p.x*scene.width} cy={p.y*scene.height} r="4" fill="white" />)}
           </svg>}
-          {!scene?.corners && ready && !busy && <div className="absolute inset-6 border-2 border-white/25 border-dashed rounded-xl pointer-events-none" aria-hidden="true" />}
+          {!scene?.corners && ready && !busy && <div className="absolute inset-6 border-2 border-rose-500/50 border-dashed rounded-xl pointer-events-none" aria-hidden="true" />}
           {busy && <div className="absolute inset-0 bg-black/60 flex items-center justify-center"><LoaderCircle size={42} className="animate-spin" /></div>}
         </div>
         <div className="relative h-8 shrink-0 px-1">
@@ -264,11 +274,15 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
         </div>
         <div className="shrink-0 min-h-14 flex items-center justify-between gap-1 pb-[env(safe-area-inset-bottom)]">
           <button onClick={() => void capture()} aria-label={replaceId ? 'Capture replacement' : 'Capture'} title={replaceId ? 'Capture replacement' : 'Capture'} disabled={busy || !ready || cameraInfo?.captureAvailable !== true} className="w-14 h-14 shrink-0 rounded-full bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 flex items-center justify-center"><Camera size={26} /><span className="sr-only">{replaceId ? 'Capture replacement' : 'Capture'}</span></button>
-          <button aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume automatic capture' : 'Pause automatic capture'} disabled={busy || !automatic} onClick={() => { gate.current.setPaused(!paused); if (paused) setError(''); setPaused(!paused); setStatus(paused ? gate.current.state === 'WAITING_FOR_REMOVAL' ? 'Captured — remove sheet' : 'Hold still — automatic capture is on' : 'Paused — tap Resume to restart automatic capture'); }} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-[#571622] disabled:opacity-40">{paused ? <Play size={20} /> : <Pause size={20} />}</button>
+          <button aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume automatic capture' : 'Pause automatic capture'} disabled={busy || !automatic} onClick={() => { gate.current.setPaused(!paused); if (paused) setError(''); setPaused(!paused); setStatus(paused ? gate.current.state === 'COOLDOWN' ? 'Change sheet — automatic capture resumes shortly' : 'Hold still — automatic capture is on' : 'Paused — tap Resume to restart automatic capture'); }} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-[#571622] disabled:opacity-40">{paused ? <Play size={20} /> : <Pause size={20} />}</button>
           <button aria-label="Retake Last Scan" title="Retake last scan" onClick={() => recent && retake(recent.id)} disabled={busy || !pages.length} className="min-w-11 min-h-11 flex items-center justify-center rounded-xl border border-[#571622] disabled:opacity-40"><RotateCcw size={20} /></button>
           <button aria-label="Finish Scanning" onClick={review} disabled={busy || !pages.length} className="btn btn-primary px-3 text-sm min-h-11">Finish</button>
           <button onClick={onClose} className="min-w-12 min-h-11 text-xs px-1 rounded-xl hover:bg-[#571622]">Cancel</button>
         </div>
+        {capturePreviewUrl && <button type="button" aria-label="Return to camera" onClick={() => setCapturePreview(undefined)} className="absolute inset-0 z-40 bg-black flex items-center justify-center rounded-[inherit] overflow-hidden">
+          <img src={capturePreviewUrl} alt="Captured scan" onLoad={event => setLoadedPreviewUrl(event.currentTarget.src)} className="w-full h-full object-contain" />
+          <span className="absolute top-3 inset-x-3 rounded-lg bg-emerald-950/90 px-3 py-2 text-sm font-semibold text-emerald-100">Scan captured · Returning to camera</span>
+        </button>}
       </> : <>
         {error && <p role="alert" className="rounded-xl border border-red-800 bg-red-950/60 p-3 text-red-200">{error}</p>}
         <p className="text-sm text-[#d8c7ca]">Check sheet order and orientation. Remove or retake any unwanted scan. Confirming adds these pages to your exam; calibration and marking come afterwards.</p>
