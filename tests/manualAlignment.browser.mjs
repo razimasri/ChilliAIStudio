@@ -101,8 +101,12 @@ try {
   await mobile.getByRole('button',{name:'Use alignment and continue'}).click();
   assert.ok(await mobile.evaluate(()=>window.confirmed.rect[2]>50));await mobile.close();
   await page.evaluate(()=>window.showCalibration(window.manualFixture.file,{...window.manualFixture.params,alignmentMode:'contour'}));
+  await page.getByRole('button',{name:'Next: Select Box',exact:true}).click();
   await page.getByRole('alert').waitFor({timeout:120000});
   await page.getByLabel('Alignment reference',{exact:true}).selectOption('page');
+  const q=await page.getByLabel('Question area selection',{exact:true}).boundingBox();
+  await page.mouse.move(q.x+q.width*.1,q.y+q.height*.2);await page.mouse.down();await page.mouse.move(q.x+q.width*.9,q.y+q.height*.9);await page.mouse.up();
+  await page.getByRole('button',{name:'Next: Select Box',exact:true}).click();
   await page.waitForFunction(()=>window.calibrationParams.alignmentMode==='page'&&window.calibrationParams.rect[2]===4800&&window.calibrationParams.templateDataUrl,null,{timeout:120000});
   await page.getByLabel('Alignment settings',{exact:true}).click();
   await page.getByText('Use full, upright pages with similar framing.',{exact:false}).waitFor();

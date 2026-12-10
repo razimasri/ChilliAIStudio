@@ -17,9 +17,11 @@ try {
     'bad-box',
     'native-crash',
     'persistent-crash',
-  ]) {
+    'manual-after-failure',
+  ].filter(mode=>!process.env.CALIBRATION_RECOVERY_CASE||mode===process.env.CALIBRATION_RECOVERY_CASE)) {
     const page = await browser.newPage({
       viewport: { width: 390, height: 844 },
+      hasTouch:mode==='manual-after-failure',isMobile:mode==='manual-after-failure',
     });
     await page.addInitScript((mode) => {
       window.requests = [];
@@ -49,7 +51,7 @@ try {
                   ? message.action === 'assist' && window.failures < 1
                   : native &&
                     window.failures <
-                      (mode === 'persistent-crash'
+                      ((mode === 'persistent-crash' || mode === 'manual-after-failure')
                         ? 2
                         : mode === 'native-crash'
                           ? 1
@@ -107,6 +109,8 @@ try {
     await page.evaluate(() => window.mountCalibration('IGSample'));
     const canvas = page.getByLabel('Question area selection', { exact: true });
     await canvas.waitFor({ timeout: 60000 });
+    if(mode==='preview-crash')await page.waitForFunction(()=>window.failures===1,null,{timeout:60000});
+    if(mode==='bad-preview')await page.waitForFunction(()=>window.requests.includes('assist'),null,{timeout:60000});
     if (mode !== 'bad-box') {
       const b = await canvas.boundingBox();
       await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.3);
@@ -116,7 +120,9 @@ try {
       });
       await page.mouse.up();
     }
-    if (mode === 'persistent-crash') {
+    assert.equal(await page.evaluate(() => window.nativeRequests.length), 0, 'Question-area drawing must not submit native preparation');
+    await page.getByRole('button', {name:'Next: Select Box',exact:true}).click();
+    if (mode === 'persistent-crash' || mode === 'manual-after-failure') {
       const alert = page.getByRole('alert');
       await alert.waitFor({ timeout: 120000 });
       assert.ok(
@@ -133,9 +139,20 @@ try {
         2,
         'Do not loop on a persistent crash',
       );
-      await page
-        .getByRole('button', { name: 'Retry preparation', exact: true })
-        .click();
+      if(mode==='manual-after-failure') {
+        await page.getByRole('button',{name:'1. Question area',exact:true}).click();
+        assert.equal(await page.getByRole('alert').count(),0,'Native failure must not cover the question-area editor');
+        await page.getByLabel('Alignment settings',{exact:true}).click();
+        await page.getByLabel('Alignment reference',{exact:true}).selectOption('skip');
+        const c=page.getByLabel('Question area selection',{exact:true});await c.waitFor();
+        const b=await c.boundingBox(),touch=await page.context().newCDPSession(page);
+        for(const [type,x,y] of [['touchStart',b.x+b.width*.2,b.y+b.height*.3],['touchMove',b.x+b.width*.8,b.y+b.height*.85],['touchEnd',0,0]])await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,id:1}]});
+        assert.equal(await page.evaluate(()=>window.nativeRequests.length),2,'Changing alignment mode and drawing must not resubmit');
+        assert.equal(await page.getByRole('heading',{name:'Select question area',exact:true}).isVisible(),true);
+        await page.getByRole('button',{name:'Next: Select Box',exact:true}).click();
+      } else {
+        await page.getByRole('button', { name: 'Retry preparation', exact: true }).click();
+      }
     }
     await page.waitForFunction(
       () => window.calibrationParams.templateDataUrl,
@@ -154,7 +171,7 @@ try {
     }));
     assert.equal(state.workers, 1, 'Only one live runtime');
     assert.ok(
-      state.requests.every((r) => r.mode === 'contour'),
+      state.requests.every((r,index) => r.mode === (mode==='manual-after-failure'&&index===2?'skip':'contour')),
       'Recovery must preserve default contour alignment',
     );
     if (mode === 'warm-crash')

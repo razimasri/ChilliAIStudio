@@ -83,7 +83,7 @@ try {
       postMessage(data, ...args) {
         if(this.calibration&&data.input&&!data.params){
           const canvas=document.querySelector('canvas[aria-label="Question area selection"]');
-          window.workerPreviewSnapshots.push({width:canvas?.width,height:canvas?.height,painted:canvas?.getContext('2d').getImageData(0,0,1,1).data[3]===255});
+          window.workerPreviewSnapshots.push(canvas?{width:canvas.width,height:canvas.height,painted:canvas.getContext('2d').getImageData(0,0,1,1).data[3]===255}:window.confirmedPreviewSnapshot);
         }
         if (this.calibration&&!data.action)
           window.calibrationRequests.push({
@@ -109,11 +109,8 @@ try {
     name: 'Next: Select Box',
     exact: true,
   });
-  await page.waitForFunction(
-    () => window.pendingCalibration.length === 1,
-    null,
-    { timeout: 120000 },
-  );
+  assert.equal(await page.evaluate(() => window.calibrationRequests.length), 0,
+    'Native alignment must wait for explicit question-area confirmation');
   assert.equal(await next.isDisabled(), true);
   const frame = await canvas.boundingBox();
   await page.mouse.move(
@@ -132,6 +129,7 @@ try {
     true,
     'Next must not wait for full-resolution preparation',
   );
+  await canvas.evaluate(canvas=>{window.confirmedPreviewSnapshot={width:canvas.width,height:canvas.height,painted:canvas.getContext('2d').getImageData(0,0,1,1).data[3]===255};});
   await next.click();
   const boxCanvas = page.getByLabel('Empty box selection', { exact: true });
   await boxCanvas.waitFor();
@@ -143,6 +141,7 @@ try {
     low.width < low.logical,
     'Sample box must open immediately using the preview',
   );
+  await page.waitForFunction(() => window.pendingCalibration.length === 1, null, {timeout:120000});
   const selected = await page.evaluate(async () => {
     const {
       engine: e,
