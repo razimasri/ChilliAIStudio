@@ -1,110 +1,95 @@
+import { useRef, useState } from 'react';
 import { publicAsset } from '../utils/publicAsset';
 import { X } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { APP_VERSION, RELEASE_NAME } from '../utils/release';
+
+type HelpTab = 'guide' | 'about';
+
 export function HelpModal({ onClose }: { onClose: () => void }) {
+  const [activeTab, setActiveTab] = useState<HelpTab>('guide');
+  const tabs = useRef<Record<HelpTab, HTMLButtonElement | null>>({ guide: null, about: null });
+
   return (
     <Dialog
-      titleId="guide-title"
+      titleId="help-title"
       onClose={onClose}
-      className="max-w-2xl p-5 sm:p-6 space-y-5"
+      className="max-w-2xl h-[min(40rem,calc(100dvh-1.5rem))] sm:h-[min(40rem,calc(100dvh-3rem))] flex flex-col overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <img
-              src={publicAsset('icons/printmark.png')}
-              alt="ChilliMark logo"
-              className="w-8 h-8 rounded bg-white p-0.5 object-contain"
-            />
-            <h2 id="guide-title" className="font-bold text-xl">
-              ChilliMark Guide
-            </h2>
-          </div>
-          <p className="text-sm text-[#b1a1a4]">
-            v{APP_VERSION} {RELEASE_NAME}
-          </p>
+      <div className="flex shrink-0 items-center justify-between gap-3 p-4 sm:px-5">
+        <div className="flex items-center gap-2">
+          <img src={publicAsset('icons/printmark.png')} alt="ChilliMark logo" className="w-8 h-8 rounded bg-white p-0.5 object-contain" />
+          <h2 id="help-title" className="font-bold text-xl">ChilliMark</h2>
         </div>
-        <button
-          onClick={onClose}
-          aria-label="Close guide"
-          className="min-h-11 min-w-11 rounded-lg hover:bg-[#571622]"
-        >
+        <button onClick={onClose} aria-label="Close guide" className="min-h-11 min-w-11 rounded-lg hover:bg-[#571622]">
           <X className="w-5 h-5 mx-auto" />
         </button>
       </div>
-      <p className="text-sm text-[#d8c7ca]">
-        Mark Cambridge IGCSE and IBDP multiple-choice sheets without QR codes or
-        printed alignment markers.
-      </p>
-      <ol className="list-decimal pl-5 space-y-4 text-sm text-[#d8c7ca]">
-        <li>
-          <strong className="text-white">Load your scans.</strong> Choose PDF,
-          PNG or JPEG files, or choose an exam from Load sample. Scan at 600 DPI where possible.
-          Tap the camera icon to open automatic scanning. Keep the full sheet visible on a contrasting surface.
-          A brief corrected preview appears after each scan, then the camera returns. Change sheets during
-          the five-second countdown. Uncheck Automatic capture for a manual shutter, or use Pause/Resume.
-          Choose Finish to review and confirm the batch before calibration. If live camera detail is
-          insufficient, use the phone-camera option under Tips &amp; camera, then check the corrected
-          preview and adjust its corners before confirming. Download original photos in batch review
-          if you need to compare them with the corrected scans.
-          Sample PDFs include their own names and answer keys: 27 answers for
-          IGCSE, 30 for IBDP.
-        </li>
-        <li>
-          <strong className="text-white">Check names and answers.</strong> Enter
-          one name per page, in page order, or leave names empty to use Student
-          01, Student 02, and so on. Enter one answer letter per question;
-          spaces and line breaks are ignored. Check the page preview before
-          continuing.
-        </li>
-        <li>
-          <strong className="text-white">Select the question area.</strong> Drag
-          around the complete answer grid on the first page using a mouse,
-          finger or pen. Review the rectangle, then choose “Next: Select Box”.
-          Use Pan to move a zoomed page and the zoom buttons to magnify it. You
-          can draw on the quick preview while the detailed page prepares in the
-          background; Next becomes available when it is ready.
-        </li>
-        <li>
-          <strong className="text-white">Select one empty box.</strong> In Draw
-          mode, drag around one clean, unmarked answer box. A little surrounding
-          space is fine; the outline snaps to the box. Box view opens close up;
-          Fit shows the whole grid. You can select while detail loads; the
-          outline stays visible with a spinner until checking finishes. Wait for
-          “Empty box ready”, then choose “Mark Exams”. If selection fails, zoom
-          in and try another empty box.
-        </li>
-        <li>
-          <strong className="text-white">Review ambiguous answers.</strong>{' '}
-          Review starts as pages become available while marking continues.
-          Questions with no detected mark are also reviewed when they have an
-          answer-key entry: check for light pencil or confirm Blank. Click
-          or tap an answer on the scan, press its letter, or choose Blank or
-          Unclear. Your choice saves and goes next immediately. Previous
-          revisits a decision. Results open automatically when all pages,
-          alignment checks and answer reviews are complete. Cancel review
-          returns to setup.
-        </li>
-        <li>
-          <strong className="text-white">Review and export.</strong> Results
-          open on Overall statistics. Use Student scores or Marked sheets for
-          individual results. Export the class report, item statistics or ZIP; a
-          single sheet can be downloaded or printed in Marked sheets.
-        </li>
-      </ol>
-      <div className="rounded-xl bg-[#18090b] p-4 text-sm text-[#b1a1a4]">
-        Use clear, dark marks and avoid faint scans or heavy erasures.
-        ChilliMark learns the box shape and paper background from the empty box
-        you select. Marking runs in the background; Cancel marking stops the
-        batch and returns to setup.
+      <div role="tablist" aria-label="Help" className="flex shrink-0 border-b border-[#571622] px-4 sm:px-5">
+        {(['guide', 'about'] as const).map(tab => (
+          <button
+            key={tab}
+            ref={element => { tabs.current[tab] = element; }}
+            id={'help-' + tab + '-tab'}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            aria-controls={'help-' + tab + '-panel'}
+            tabIndex={activeTab === tab ? 0 : -1}
+            onClick={() => setActiveTab(tab)}
+            onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === 'Home' ? 'guide' : event.key === 'End' ? 'about' : tab === 'guide' ? 'about' : 'guide';
+              setActiveTab(next); tabs.current[next]?.focus();
+            }}
+            className={'min-h-11 flex-1 border-b-2 px-4 text-sm font-semibold ' + (activeTab === tab ? 'border-[#f3b0ba] text-white' : 'border-transparent text-[#b1a1a4] hover:text-white')}
+          >
+            {tab === 'guide' ? 'Guide' : 'About'}
+          </button>
+        ))}
       </div>
-      <button
-        onClick={onClose}
-        className="min-h-11 w-full sm:w-auto px-5 rounded-xl bg-[#8c1529] font-semibold"
-      >
-        Got it
-      </button>
+      <div id="help-guide-panel" role="tabpanel" aria-labelledby="help-guide-tab" tabIndex={0} hidden={activeTab !== 'guide'} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
+        <ol className="list-decimal pl-5 space-y-4 text-sm leading-relaxed text-[#d8c7ca]">
+          <li>
+            <strong className="text-white">Add your sheets.</strong> Choose files, tap the camera icon, or use Load sample.
+            For camera scans, change sheets during the countdown and choose Finish when done.
+          </li>
+          <li>
+            <strong className="text-white">Enter your answer key.</strong> Use one letter per question.
+            Names are optional; keep them in page order.
+          </li>
+          <li>
+            <strong className="text-white">Select the answer grid.</strong> Draw around all the answer boxes on the first page. Choose Next: Select Box.
+          </li>
+          <li>
+            <strong className="text-white">Select an empty box.</strong> Draw around one unmarked answer box, then choose Mark Exams.
+          </li>
+          <li>
+            <strong className="text-white">Check uncertain answers.</strong> Tap the student’s answer, Blank or Unclear.
+            Check for faint pencil before choosing Blank. Use Previous to change a choice.
+          </li>
+          <li>
+            <strong className="text-white">Save your results.</strong> View the class summary or marked sheets, then download your reports.
+          </li>
+        </ol>
+        <p className="mt-4 text-sm text-[#b1a1a4]">Use clear scans and dark marks for best results.</p>
+      </div>
+      <div id="help-about-panel" role="tabpanel" aria-labelledby="help-about-tab" tabIndex={0} hidden={activeTab !== 'about'} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 text-sm leading-relaxed text-[#d8c7ca]">
+        <div>
+          <p className="font-semibold text-[#f3b0ba]">v{APP_VERSION} {RELEASE_NAME}</p>
+          <p className="mt-2">Mark IBDP and Cambridge IGCSE multiple-choice sheets from PDFs, images or camera photos.</p>
+        </div>
+        <p>No QR codes or fixed templates are needed.</p>
+        <section aria-labelledby="help-privacy-title" className="rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-4 space-y-2">
+          <h3 id="help-privacy-title" className="font-semibold text-emerald-200">Your files stay in your browser</h3>
+          <p>All marking and report creation happen in your browser. Your scans, student names and results are not uploaded to a server or stored there.</p>
+          <p>Your work is held in this page’s memory and is not saved between visits. Download results you want to keep before refreshing or closing the page.</p>
+        </section>
+      </div>
+      <div className="shrink-0 border-t border-[#571622] p-3 sm:px-5">
+        <button onClick={onClose} className="btn btn-primary min-h-11 w-full sm:w-auto">Got it</button>
+      </div>
     </Dialog>
   );
 }
