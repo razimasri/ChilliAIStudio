@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExamFile } from "../types";
 import { getExamPage } from "../utils/pdfProcessor";
 

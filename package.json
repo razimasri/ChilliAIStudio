@@ -56,7 +56,16 @@
     "test:annotation-finalization": "node tests/finalizeAnnotations.browser.mjs",
     "test:page-lookahead": "node tests/pageLookahead.browser.mjs",
     "test:prepared-downloads": "node tests/preparedDownloads.browser.mjs",
-    "test:pdf-pipeline-speed": "node tests/pdfPipelineSpeed.browser.mjs"
+    "test:pdf-pipeline-speed": "node tests/pdfPipelineSpeed.browser.mjs",
+    "inspect:pdf": "node scripts/inspect-pdf.mjs",
+    "test:pdf-compression": "node tests/pdfCompression.browser.mjs",
+    "test:camera-delegation": "node tests/cameraDelegation.browser.mjs",
+    "test:setup-flow": "node tests/setupFlow.browser.mjs",
+    "test:sheet-navigation": "node tests/sheetNavigation.browser.mjs",
+    "test:review-hints": "node tests/reviewHints.browser.mjs",
+    "test:camera-permission": "node tests/cameraPermission.browser.mjs",
+    "test:review-full-page": "node tests/reviewFullPage.browser.mjs",
+    "test:contour-filtering": "node tests/contourFiltering.browser.mjs"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",

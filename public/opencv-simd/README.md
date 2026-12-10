@@ -9,7 +9,7 @@ supports both the browser window and module workers, without `eval` or external
 CDN requests. The JavaScript and WASM are served from this application's origin.
 
 Rebuild after installing and activating the pinned official Emscripten SDK, with
-CMake, Make and Python 3 available:
+CMake, Make, Python 3, curl, tar, ripgrep (`rg`) and `sha256sum` available:
 
 ```sh
 ./scripts/build-opencv-simd.sh /tmp/chillimark-opencv-simd-build

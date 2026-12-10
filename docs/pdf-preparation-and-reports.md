@@ -19,7 +19,7 @@ reserved OpenCV marking worker. PDF drawing can overlap marking in its workers.
 
 When Results opens, the PDF export worker begins preparing the annotated report.
 After it finishes, the ZIP worker prepares Download All using that exact PDF,
-existing student PNGs and CSVs. There is at most one export worker active. Button
+the JPEG sheets encoded for it, and CSVs. Individual sheet downloads remain PNG. There is at most one export worker active. Button
 clicks share in-progress jobs and reuse the resulting Blobs, with no automatic
 browser download. Leaving Results or changing the result data cancels preparation.
 Failures are reported and buttons can retry. React Strict Mode does not duplicate

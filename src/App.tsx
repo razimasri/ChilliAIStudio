@@ -18,7 +18,6 @@ import {
 import { releaseUnusedSources, warmExamPage } from './utils/pdfProcessor';
 import {
   releaseAllImages,
-  releaseImage,
   releaseResultImages,
 } from './utils/imageStore';
 import { markBatch } from './utils/markingBatch';

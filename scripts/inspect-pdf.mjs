@@ -2,7 +2,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import fs from 'fs';
 
 async function checkPdf() {
-  const data = new Uint8Array(fs.readFileSync('public/samples/IBSample.pdf'));
+  const data = new Uint8Array(fs.readFileSync(process.argv[2] || new URL('../public/samples/IBSample.pdf', import.meta.url)));
   const doc = await getDocument({ data }).promise;
   console.log('Pages:', doc.numPages);
   const p1 = await doc.getPage(1);
@@ -24,4 +24,4 @@ async function checkPdf() {
   }
 }
 
-checkPdf().catch(console.error);
+checkPdf().catch(error => { console.error(error); process.exitCode = 1; });

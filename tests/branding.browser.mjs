@@ -50,7 +50,9 @@ try {
     const raw=canvas.toDataURL('image/png');
     const mat=await e.renderToCanonicalMat(cv,raw);const {rotated,rect}=e.rotation(cv,mat);mat.delete();
     const box=e.set_box(cv,rotated,697,1297,823,1403);rotated.delete();
-    const params={...box,rect,x1:500,y1:1100,x2:4300,y2:6000,key:Object.fromEntries(Array.from({length:12},(_,i)=>[i,'A'])),names:[]};
+    // Keyed blanks intentionally enter review now. Use unkeyed blank rows to
+    // exercise immediate first-pass annotation, which is this test's purpose.
+    const params={...box,rect,x1:500,y1:1100,x2:4300,y2:6000,key:{},names:[]};
     const result=await e.processStudentScan(cv,raw,'Blank test',0,params);
     if(result.hasAmbiguity||result.questions.length!==12)throw new Error('Synthetic first-pass scan did not produce 12 blank questions');
     const exported=await e.renderScanMat(cv,result.annotatedDataUrl);
@@ -61,5 +63,5 @@ try {
     const exact=expected.every((value,i)=>value===packed.data[i]);packed.delete();roi.delete();exported.delete();return exact;
   });
   assert.equal(firstPass,true,'First-pass annotated PNG must contain the original watermark');
-  console.log('Original header/banner/guide/favicon assets load; mobile layout fits; watermark exactly matches original asset at [4271,256,273,256], is repeatable, and leaves adjacent pixels unchanged');
+  console.log('Active header/guide/favicon assets load; mobile layout fits; watermark exactly matches original asset at [4271,256,273,256], is repeatable, and leaves adjacent pixels unchanged');
 } finally {await browser.close();await server.close();}

@@ -14,7 +14,6 @@ import {
 } from '../types';
 import { canvasImage, releaseImage } from './imageStore';
 import { createRasterCanvas, rasterContext, readRaster, drawMat } from './rasterIO';
-import { getCV } from './cvLoader';
 import { calculateScore } from './grading';
 import { addWatermark } from './watermark';
 import { TEMPLATE_HEIGHT, TEMPLATE_WIDTH } from './pageGeometry';

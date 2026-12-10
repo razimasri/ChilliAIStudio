@@ -71,8 +71,7 @@ self.onmessage = async (
       return;
     }
     if (event.data.params && event.data.area) {
-      const params = event.data.params,
-        area = event.data.area;
+      const area = event.data.area;
       if (event.data.input) {
         const decoded = await renderScanMat(cv, imageUrl(event.data.input));
         alignedImage?.delete();
