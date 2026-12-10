@@ -1,3 +1,5 @@
+import { CalibrationAssistanceAuthority } from '../utils/calibrationAssistanceAuthority';
+import type { Area, CalibrationSuggestion } from '../utils/assistedCalibration';
 import { SelectionGuide } from './SelectionGuide';
 import { CalibrationClient } from '../utils/calibrationClient';
 import {
@@ -44,6 +46,11 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
   const qGesture = useRef(false);
   const boxGesture = useRef(false);
   const calibration = useRef<CalibrationClient>();
+  const assistance = useRef(new CalibrationAssistanceAuthority());
+  const assistanceTicket = useRef(0);
+  const centreSuggestedBox = useRef(false);
+  const [suggestedArea, setSuggestedArea] = useState(false);
+  const [suggestedBox, setSuggestedBox] = useState<Area | null>(null);
   const previewImage = useRef<{ url: string; image: HTMLImageElement } | null>(
     null,
   );
@@ -60,6 +67,8 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     angle: number;
     thumbnailImage: HTMLImageElement;
     previewBlob: Blob;
+    emptyBox?: Area;
+    ticket: number;
   } | null>(null);
 
   // Calibration stages:
@@ -102,13 +111,27 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
 
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [showAlignmentSettings, setShowAlignmentSettings] = useState(false);
-  useEffect(() => { if (templateError) setShowAlignmentSettings(true); }, [templateError]);
+  useEffect(() => {
+    if (templateError) setShowAlignmentSettings(true);
+  }, [templateError]);
 
   // Show the small raster before starting native rasterization/alignment.
   useEffect(() => {
     const controller = new AbortController();
     const client = new CalibrationClient();
     calibration.current = client;
+    const ticket = assistance.current.reset(
+      latestParams.current.x2 > latestParams.current.x1,
+      latestParams.current.w > 0,
+    );
+    assistanceTicket.current = ticket;
+    setSuggestedArea(false);
+    setSuggestedBox(null);
+    centreSuggestedBox.current = false;
+    const warm = client.warm(controller.signal).catch(() => {});
+    let assistanceWork: Promise<CalibrationSuggestion | undefined> = warm.then(
+      () => undefined,
+    );
     let releasePreview: (() => void) | undefined;
     const owned: string[] = [];
     setIsInitializingTemplate(true);
@@ -119,6 +142,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     setHasValidBox(false);
     setSampleSelection(null);
     setIsSnapping(false);
+    setSnapStatus(null);
     previewImage.current = null;
     const prepare = async () => {
       try {
@@ -138,6 +162,39 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
           controller.signal.throwIfAborted();
           previewImage.current = { url: preview.url, image };
           setPreviewUrl(preview.url);
+          const assistancePreview = await (
+            await fetch(preview.url, { signal: controller.signal })
+          ).blob();
+          assistanceWork = warm
+            .then(() => {
+              controller.signal.throwIfAborted();
+              if (
+                qGesture.current ||
+                latestParams.current.x2 > latestParams.current.x1 ||
+                !assistance.current.canSuggestArea(ticket)
+              )
+                return { suggestion: undefined };
+              return client.assist(assistancePreview, controller.signal);
+            })
+            .then(({ suggestion }) => {
+              if (
+                !suggestion ||
+                controller.signal.aborted ||
+                qGesture.current ||
+                latestParams.current.x2 > latestParams.current.x1 ||
+                !assistance.current.acceptArea(ticket)
+              )
+                return;
+              latestChange.current({
+                ...latestParams.current,
+                ...suggestion.area,
+                questionAreaFrame: 'preview',
+                columnLayout: undefined,
+              });
+              setSuggestedArea(true);
+              return suggestion;
+            })
+            .catch(() => undefined);
           // Give React and the browser a paint before starting the larger work.
           await new Promise((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(resolve)),
@@ -163,6 +220,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
             controller.signal,
             setPreparation,
             params.alignmentMode,
+            await assistanceWork,
           );
         } finally {
           raster.release();
@@ -180,6 +238,8 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
           angle: result.angle,
           thumbnailImage,
           previewBlob: result.thumbnail,
+          emptyBox: result.emptyBox,
+          ticket,
         });
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -204,7 +264,12 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
       releasePreview?.();
       owned.forEach(releaseImage);
     };
-  }, [firstFile.id, firstFile.rotation, firstFile.dataUrl, params.alignmentMode]);
+  }, [
+    firstFile.id,
+    firstFile.rotation,
+    firstFile.dataUrl,
+    params.alignmentMode,
+  ]);
 
   // A preview selection is in the unaligned template frame. Upgrade it using
   // the authoritative full-resolution transform, never a low-res contour fit.
@@ -237,9 +302,37 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
       setQAreaImage(cropCalibrationView(prepared.thumbnailImage, area, false));
     setPreviewUrl(prepared.preview);
     setCanonicalTemplateDataUrl(prepared.image);
+    if (prepared.ticket === assistanceTicket.current && prepared.emptyBox)
+      setSuggestedBox(prepared.emptyBox);
     setIsInitializingTemplate(false);
     setPrepared(null);
   }, [prepared, isDrawingQ, isDrawingBox]);
+
+  // Use the existing selection/measurement path, only after the teacher opens
+  // the box stage. A rejected automatic box is never retried over a manual choice.
+  useEffect(() => {
+    if (
+      step !== 'sampleBox' ||
+      !canonicalTemplateDataUrl ||
+      !suggestedBox ||
+      hasValidBox ||
+      isSnapping
+    )
+      return;
+    const area = latestParams.current;
+    if (
+      suggestedBox.x1 < area.x1 ||
+      suggestedBox.y1 < area.y1 ||
+      suggestedBox.x2 > area.x2 ||
+      suggestedBox.y2 > area.y2 ||
+      !assistance.current.consumeBox(assistanceTicket.current)
+    )
+      return;
+    centreSuggestedBox.current = true;
+    setSampleSelection({ area: suggestedBox, frame: 'aligned' });
+    setIsSnapping(true);
+    setSnapStatus('Checking the empty box…');
+  }, [step, canonicalTemplateDataUrl, suggestedBox, hasValidBox, isSnapping]);
 
   // Draw Main Canvas (Step 1: Select Question Area on canonical template)
   const renderMainCanvas = useCallback(() => {
@@ -478,6 +571,9 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     qStart: { x: number; y: number },
     qCurrent: { x: number; y: number },
   ) => {
+    assistance.current.editQuestion();
+    setSuggestedArea(false);
+    setSuggestedBox(null);
     const x1 = Math.round(Math.min(qStart.x, qCurrent.x));
     const y1 = Math.round(Math.min(qStart.y, qCurrent.y));
     const x2 = Math.round(Math.max(qStart.x, qCurrent.x));
@@ -502,6 +598,8 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     end: { x: number; y: number },
   ) => {
     if (isSnapping) return;
+    assistance.current.editBox();
+    centreSuggestedBox.current = false;
     const area = {
       x1: Math.round(params.x1 + Math.min(start.x, end.x)),
       y1: Math.round(params.y1 + Math.min(start.y, end.y)),
@@ -585,6 +683,11 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     coordinateSize: { width: TEMPLATE_WIDTH, height: TEMPLATE_HEIGHT },
     viewport: workspaceRef,
     onPreview: (start, end, drawing) => {
+      if (drawing) {
+        assistance.current.editQuestion();
+        setSuggestedArea(false);
+        setSuggestedBox(null);
+      }
       qGesture.current = drawing;
       setQStart(start);
       setQCurrent(end);
@@ -601,6 +704,10 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     },
     viewport: workspaceRef,
     onPreview: (start, end, drawing) => {
+      if (drawing) {
+        assistance.current.editBox();
+        centreSuggestedBox.current = false;
+      }
       boxGesture.current = drawing;
       setBoxStart(start);
       setBoxCurrent(end);
@@ -621,6 +728,27 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
   );
   const zoom = step === 'qArea' ? qZoom : zoomLevel;
   const setZoom = step === 'qArea' ? setQZoom : setZoomLevel;
+  useLayoutEffect(() => {
+    if (!centreSuggestedBox.current || !hasValidBox || step !== 'sampleBox')
+      return;
+    const canvas = boxCanvasRef.current,
+      viewport = workspaceRef.current;
+    if (!canvas || !viewport) return;
+    const rect = canvas.getBoundingClientRect(),
+      frame = viewport.getBoundingClientRect();
+    const x =
+      (params.box_x1 + params.w / 2 - params.x1) /
+      Math.max(1, params.x2 - params.x1);
+    const y =
+      (params.box_y1 + params.h / 2 - params.y1) /
+      Math.max(1, params.y2 - params.y1);
+    viewport.scrollLeft +=
+      rect.left - frame.left + x * rect.width - viewport.clientWidth / 2;
+    viewport.scrollTop +=
+      rect.top - frame.top + y * rect.height - viewport.clientHeight / 2;
+    centreSuggestedBox.current = false;
+  }, [hasValidBox, step, params, qAreaImage, fit, zoom]);
+
   const changeStep = (next: 'qArea' | 'sampleBox') => {
     setTool('draw');
     setStep(next);
@@ -656,7 +784,14 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
         className="order-3 lg:order-1 flex-1 min-h-0 min-w-0 overflow-auto overscroll-contain relative lg:rounded-2xl lg:border lg:border-[#571622]"
         aria-busy={isSnapping}
       >
-        {isInitializingTemplate && previewUrl && !templateError && <div role="status" className="absolute top-2 right-2 z-20 pointer-events-none rounded bg-[#240c10]/70 px-2 py-1 text-xs text-[#d8c7ca] lg:hidden">Loading detail…</div>}
+        {isInitializingTemplate && previewUrl && !templateError && (
+          <div
+            role="status"
+            className="absolute top-2 right-2 z-20 pointer-events-none rounded bg-[#240c10]/70 px-2 py-1 text-xs text-[#d8c7ca] lg:hidden"
+          >
+            Loading detail…
+          </div>
+        )}
         {(!previewUrl && !templateError) ||
         (step === 'sampleBox' && !qAreaImage && !templateError) ? (
           <div role="status" className="p-8 text-center">
@@ -673,7 +808,8 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
         ) : templateError ? (
           <div role="alert" className="p-8 text-rose-300">
             Could not prepare this page: {templateError} Go back and check the
-            scan orientation and resolution, or choose Whole page if this sheet has no large printed contour.
+            scan orientation and resolution, or choose Whole page if this sheet
+            has no large printed contour.
           </div>
         ) : (
           <div className="min-h-full min-w-full w-max p-2 lg:p-4 flex">
@@ -721,7 +857,10 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
                   }}
                 />
               )}
-              {step === 'qArea' && params.x2 <= params.x1 && !isDrawingQ && tool === 'draw' && <SelectionGuide />}
+              {step === 'qArea' &&
+                params.x2 <= params.x1 &&
+                !isDrawingQ &&
+                tool === 'draw' && <SelectionGuide />}
               {step === 'sampleBox' && isSnapping && sampleSelection && (
                 <div
                   role="status"
@@ -758,30 +897,88 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
               aria-label="Back to setup"
               className="min-h-11 px-2 rounded-lg hover:bg-[#571622]"
             >
-              <span className="lg:hidden">← Setup</span><span className="hidden lg:inline">← Back to setup</span>
+              <span className="lg:hidden">← Setup</span>
+              <span className="hidden lg:inline">← Back to setup</span>
             </button>
             <h2 className="font-bold text-base lg:text-xl">
               {step === 'qArea'
                 ? 'Select question area'
                 : 'Select one empty box'}
             </h2>
-            <details className="relative text-sm lg:w-full" open={showAlignmentSettings} onToggle={event => setShowAlignmentSettings(event.currentTarget.open)}>
-              <summary aria-label="Alignment settings" className="cursor-pointer min-h-11 flex items-center px-2 lg:px-0"><span className="lg:hidden" aria-hidden="true">{params.alignmentMode === 'skip' ? 'Skip' : params.alignmentMode === 'page' ? 'Page' : '⚙'}</span><span className="hidden lg:inline">Alignment: {params.alignmentMode === 'skip' ? 'skipped' : params.alignmentMode === 'page' ? 'whole page' : 'printed contour'}</span></summary>
-            <label className="absolute right-0 top-full z-40 w-[min(20rem,calc(100vw-2rem))] p-3 bg-[#240c10] border border-[#571622] shadow-xl rounded-xl text-sm flex flex-col gap-1 lg:static lg:w-auto lg:border-0 lg:p-0 lg:shadow-none">
-              Alignment reference
-              <select aria-label="Alignment reference" className="rounded-lg border border-[#571622] bg-[#19090c] p-2" value={params.alignmentMode || 'contour'}
-                onChange={event => {
-                  setStep('qArea');
-                  setShowAlignmentSettings(false);
-                  onParamsChange({ ...params, alignmentMode: event.target.value as 'contour' | 'page' | 'skip', x1:0,y1:0,x2:0,y2:0,w:0,h:0,columnLayout:undefined,questionAreaFrame:'preview' });
-                }}>
-                <option value="contour">Large printed contour</option>
-                <option value="page">Whole page — no alignment contour</option>
-                <option value="skip">Skip alignment — keep current placement</option>
-              </select>
-              {params.alignmentMode === 'skip' && <span className="text-xs text-[#b1a1a4]">Keep the current position and orientation. Only resize to the marking canvas.</span>}
-              {params.alignmentMode === 'page' && <span className="text-xs text-[#b1a1a4]">Use full, upright pages with similar framing. No large printed rectangle is required.</span>}
-            </label>
+            <details
+              className="relative text-sm lg:w-full"
+              open={showAlignmentSettings}
+              onToggle={(event) =>
+                setShowAlignmentSettings(event.currentTarget.open)
+              }
+            >
+              <summary
+                aria-label="Alignment settings"
+                className="cursor-pointer min-h-11 flex items-center px-2 lg:px-0"
+              >
+                <span className="lg:hidden" aria-hidden="true">
+                  {params.alignmentMode === 'skip'
+                    ? 'Skip'
+                    : params.alignmentMode === 'page'
+                      ? 'Page'
+                      : '⚙'}
+                </span>
+                <span className="hidden lg:inline">
+                  Alignment:{' '}
+                  {params.alignmentMode === 'skip'
+                    ? 'skipped'
+                    : params.alignmentMode === 'page'
+                      ? 'whole page'
+                      : 'printed contour'}
+                </span>
+              </summary>
+              <label className="absolute right-0 top-full z-40 w-[min(20rem,calc(100vw-2rem))] p-3 bg-[#240c10] border border-[#571622] shadow-xl rounded-xl text-sm flex flex-col gap-1 lg:static lg:w-auto lg:border-0 lg:p-0 lg:shadow-none">
+                Alignment reference
+                <select
+                  aria-label="Alignment reference"
+                  className="rounded-lg border border-[#571622] bg-[#19090c] p-2"
+                  value={params.alignmentMode || 'contour'}
+                  onChange={(event) => {
+                    setStep('qArea');
+                    setShowAlignmentSettings(false);
+                    onParamsChange({
+                      ...params,
+                      alignmentMode: event.target.value as
+                        | 'contour'
+                        | 'page'
+                        | 'skip',
+                      x1: 0,
+                      y1: 0,
+                      x2: 0,
+                      y2: 0,
+                      w: 0,
+                      h: 0,
+                      columnLayout: undefined,
+                      questionAreaFrame: 'preview',
+                    });
+                  }}
+                >
+                  <option value="contour">Large printed contour</option>
+                  <option value="page">
+                    Whole page — no alignment contour
+                  </option>
+                  <option value="skip">
+                    Skip alignment — keep current placement
+                  </option>
+                </select>
+                {params.alignmentMode === 'skip' && (
+                  <span className="text-xs text-[#b1a1a4]">
+                    Keep the current position and orientation. Only resize to
+                    the marking canvas.
+                  </span>
+                )}
+                {params.alignmentMode === 'page' && (
+                  <span className="text-xs text-[#b1a1a4]">
+                    Use full, upright pages with similar framing. No large
+                    printed rectangle is required.
+                  </span>
+                )}
+              </label>
             </details>
 
             <p
@@ -856,7 +1053,11 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
                   aria-hidden="true"
                 />
                 {preparation}{' '}
-                {isSnapping ? 'Your selection is saved.' : step === 'qArea' ? 'You can select the grid now.' : 'You can select an empty box now.'}
+                {isSnapping
+                  ? 'Your selection is saved.'
+                  : step === 'qArea'
+                    ? 'You can select the grid now.'
+                    : 'You can select an empty box now.'}
               </p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-1 lg:flex-col lg:items-stretch lg:gap-2">
@@ -922,7 +1123,9 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
             </div>
           </div>
         </div>
-        <div className={`order-4 shrink-0 border-t border-[#571622] bg-[#240c10] px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex ${step === 'qArea' ? 'flex-nowrap' : 'flex-wrap'} items-center justify-between gap-2 lg:block lg:space-y-3 lg:p-4`}>
+        <div
+          className={`order-4 shrink-0 border-t border-[#571622] bg-[#240c10] px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex ${step === 'qArea' ? 'flex-nowrap' : 'flex-wrap'} items-center justify-between gap-2 lg:block lg:space-y-3 lg:p-4`}
+        >
           <div
             role="status"
             className="text-sm min-w-0 lg:flex lg:items-center lg:gap-3"
@@ -931,12 +1134,17 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
               <>
                 <p className="sr-only lg:not-sr-only">
                   {params.x2 > params.x1
-                    ? 'Area selected. Review, then continue.'
+                    ? suggestedArea
+                      ? 'Suggested calibration area. Review, then continue.'
+                      : 'Area selected. Review, then continue.'
                     : 'Draw around the grid. Use Pan to move a zoomed page.'}
                 </p>
                 {params.x2 > params.x1 && (
                   <button
                     onClick={() => {
+                      assistance.current.editQuestion();
+                      setSuggestedArea(false);
+                      setSuggestedBox(null);
                       setHasValidBox(false);
                       onParamsChange({ ...params, x1: 0, y1: 0, x2: 0, y2: 0 });
                     }}

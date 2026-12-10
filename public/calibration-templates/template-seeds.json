@@ -1,0 +1,531 @@
+{
+  "referenceFrame": {
+    "width": 960,
+    "height": 1368,
+    "origin": "top-left",
+    "coordinates": "normalized xyxy before deskew, after upright page orientation; approximate first-page seeds, not hard constraints"
+  },
+  "templates": {
+    "igcse": {
+      "reference": "igcse-reference.png",
+      "mask": "igcse-mask.png",
+      "questionArea": [
+        0.39583,
+        0.40643,
+        0.90833,
+        0.92836
+      ],
+      "columnSearchAreas": [
+        [
+          0.39583,
+          0.40643,
+          0.60208,
+          0.92836
+        ],
+        [
+          0.70208,
+          0.40643,
+          0.90833,
+          0.92836
+        ]
+      ],
+      "exampleEmptyBoxCentre": [
+        0.41667,
+        0.42836
+      ],
+      "printedColumnLengths": [
+        20,
+        20
+      ],
+      "printedOptions": 4,
+      "identityRegion": null,
+      "grid": {
+        "firstBox": [
+          402,
+          587
+        ],
+        "optionPitch": 50.5,
+        "columnPitch": 294,
+        "rowPitch": 34.7
+      },
+      "labelBands": [
+        [
+          354,
+          389
+        ],
+        [
+          646,
+          681
+        ]
+      ],
+      "referenceInk": [
+        {
+          "x": 371,
+          "y": 582,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 618,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 652,
+          "column": 0
+        },
+        {
+          "x": 371,
+          "y": 685,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 721,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 757,
+          "column": 0
+        },
+        {
+          "x": 371,
+          "y": 791,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 827,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 863,
+          "column": 0
+        },
+        {
+          "x": 374,
+          "y": 896,
+          "column": 0
+        },
+        {
+          "x": 369,
+          "y": 932,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 967,
+          "column": 0
+        },
+        {
+          "x": 370,
+          "y": 1002,
+          "column": 0
+        },
+        {
+          "x": 372,
+          "y": 1038,
+          "column": 0
+        },
+        {
+          "x": 375,
+          "y": 1071,
+          "column": 0
+        },
+        {
+          "x": 375,
+          "y": 1107,
+          "column": 0
+        },
+        {
+          "x": 371,
+          "y": 1140,
+          "column": 0
+        },
+        {
+          "x": 371,
+          "y": 1175,
+          "column": 0
+        },
+        {
+          "x": 376,
+          "y": 1211,
+          "column": 0
+        },
+        {
+          "x": 373,
+          "y": 1245,
+          "column": 0
+        },
+        {
+          "x": 659,
+          "y": 580,
+          "column": 1
+        },
+        {
+          "x": 660,
+          "y": 616,
+          "column": 1
+        },
+        {
+          "x": 660,
+          "y": 651,
+          "column": 1
+        },
+        {
+          "x": 660,
+          "y": 684,
+          "column": 1
+        },
+        {
+          "x": 661,
+          "y": 719,
+          "column": 1
+        },
+        {
+          "x": 661,
+          "y": 755,
+          "column": 1
+        },
+        {
+          "x": 660,
+          "y": 789,
+          "column": 1
+        },
+        {
+          "x": 662,
+          "y": 825,
+          "column": 1
+        },
+        {
+          "x": 662,
+          "y": 861,
+          "column": 1
+        },
+        {
+          "x": 662,
+          "y": 897,
+          "column": 1
+        },
+        {
+          "x": 661,
+          "y": 931,
+          "column": 1
+        },
+        {
+          "x": 664,
+          "y": 968,
+          "column": 1
+        },
+        {
+          "x": 662,
+          "y": 1002,
+          "column": 1
+        },
+        {
+          "x": 662,
+          "y": 1037,
+          "column": 1
+        },
+        {
+          "x": 663,
+          "y": 1071,
+          "column": 1
+        },
+        {
+          "x": 664,
+          "y": 1105,
+          "column": 1
+        },
+        {
+          "x": 663,
+          "y": 1140,
+          "column": 1
+        },
+        {
+          "x": 664,
+          "y": 1176,
+          "column": 1
+        },
+        {
+          "x": 664,
+          "y": 1210,
+          "column": 1
+        },
+        {
+          "x": 664,
+          "y": 1245,
+          "column": 1
+        }
+      ]
+    },
+    "ibdp": {
+      "reference": "ibdp-reference.png",
+      "mask": "ibdp-mask.png",
+      "questionArea": [
+        0.14583,
+        0.45322,
+        0.8125,
+        0.8538
+      ],
+      "columnSearchAreas": [
+        [
+          0.14583,
+          0.45322,
+          0.32917,
+          0.8538
+        ],
+        [
+          0.38333,
+          0.45322,
+          0.56458,
+          0.8538
+        ],
+        [
+          0.62083,
+          0.45322,
+          0.80833,
+          0.80409
+        ]
+      ],
+      "exampleEmptyBoxCentre": [
+        0.22292,
+        0.47222
+      ],
+      "printedColumnLengths": [
+        14,
+        14,
+        12
+      ],
+      "printedOptions": 4,
+      "identityRegion": null,
+      "grid": {
+        "firstBox": [
+          173,
+          645
+        ],
+        "optionPitch": 40.7,
+        "columnPitch": 225,
+        "rowPitch": 38.4
+      },
+      "labelBands": [
+        [
+          127,
+          153
+        ],
+        [
+          351,
+          379
+        ],
+        [
+          576,
+          604
+        ]
+      ],
+      "referenceInk": [
+        {
+          "x": 143,
+          "y": 642,
+          "column": 0
+        },
+        {
+          "x": 142,
+          "y": 682,
+          "column": 0
+        },
+        {
+          "x": 142,
+          "y": 722,
+          "column": 0
+        },
+        {
+          "x": 142,
+          "y": 759,
+          "column": 0
+        },
+        {
+          "x": 141,
+          "y": 797,
+          "column": 0
+        },
+        {
+          "x": 140,
+          "y": 836,
+          "column": 0
+        },
+        {
+          "x": 141,
+          "y": 875,
+          "column": 0
+        },
+        {
+          "x": 141,
+          "y": 912,
+          "column": 0
+        },
+        {
+          "x": 141,
+          "y": 950,
+          "column": 0
+        },
+        {
+          "x": 139,
+          "y": 988,
+          "column": 0
+        },
+        {
+          "x": 148,
+          "y": 1026,
+          "column": 0
+        },
+        {
+          "x": 138,
+          "y": 1066,
+          "column": 0
+        },
+        {
+          "x": 138,
+          "y": 1105,
+          "column": 0
+        },
+        {
+          "x": 138,
+          "y": 1142,
+          "column": 0
+        },
+        {
+          "x": 368,
+          "y": 646,
+          "column": 1
+        },
+        {
+          "x": 367,
+          "y": 685,
+          "column": 1
+        },
+        {
+          "x": 366,
+          "y": 723,
+          "column": 1
+        },
+        {
+          "x": 366,
+          "y": 762,
+          "column": 1
+        },
+        {
+          "x": 365,
+          "y": 801,
+          "column": 1
+        },
+        {
+          "x": 363,
+          "y": 838,
+          "column": 1
+        },
+        {
+          "x": 361,
+          "y": 876,
+          "column": 1
+        },
+        {
+          "x": 365,
+          "y": 916,
+          "column": 1
+        },
+        {
+          "x": 365,
+          "y": 954,
+          "column": 1
+        },
+        {
+          "x": 365,
+          "y": 992,
+          "column": 1
+        },
+        {
+          "x": 364,
+          "y": 1031,
+          "column": 1
+        },
+        {
+          "x": 363,
+          "y": 1069,
+          "column": 1
+        },
+        {
+          "x": 363,
+          "y": 1108,
+          "column": 1
+        },
+        {
+          "x": 363,
+          "y": 1146,
+          "column": 1
+        },
+        {
+          "x": 590,
+          "y": 649,
+          "column": 2
+        },
+        {
+          "x": 590,
+          "y": 687,
+          "column": 2
+        },
+        {
+          "x": 586,
+          "y": 727,
+          "column": 2
+        },
+        {
+          "x": 587,
+          "y": 765,
+          "column": 2
+        },
+        {
+          "x": 587,
+          "y": 804,
+          "column": 2
+        },
+        {
+          "x": 586,
+          "y": 842,
+          "column": 2
+        },
+        {
+          "x": 587,
+          "y": 880,
+          "column": 2
+        },
+        {
+          "x": 588,
+          "y": 918,
+          "column": 2
+        },
+        {
+          "x": 588,
+          "y": 956,
+          "column": 2
+        },
+        {
+          "x": 588,
+          "y": 995,
+          "column": 2
+        },
+        {
+          "x": 588,
+          "y": 1033,
+          "column": 2
+        },
+        {
+          "x": 587,
+          "y": 1072,
+          "column": 2
+        }
+      ]
+    }
+  }
+}

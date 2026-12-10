@@ -1,4 +1,10 @@
 /// <reference lib="webworker" />
+import {
+  suggestCalibration,
+  suggestEmptyBox,
+  preloadCalibrationReferences,
+  type CalibrationSuggestion,
+} from './assistedCalibration';
 import type { CalibrationParams } from '../types';
 import { measureSelectedBox } from './calibrationSelection';
 import { getCV } from './cvLoader';
@@ -18,7 +24,10 @@ let alignedImage: any;
 self.onmessage = async (
   event: MessageEvent<{
     mode?: 'contour' | 'page' | 'skip';
+    action?: 'warm' | 'assist';
+    suggestion?: CalibrationSuggestion;
     input?: Blob;
+    preview?: Blob;
     params?: CalibrationParams;
     area?: { x1: number; y1: number; x2: number; y2: number };
   }>,
@@ -31,7 +40,28 @@ self.onmessage = async (
       type: 'progress',
       message: 'Loading the calibration engine…',
     });
+    if (event.data.action === 'warm')
+      void preloadCalibrationReferences().catch(() => {});
     cv = await getCV();
+    if (event.data.action === 'warm') {
+      self.postMessage({ type: 'ready' });
+      return;
+    }
+    if (event.data.action === 'assist') {
+      let small: any;
+      try {
+        if (event.data.preview) {
+          small = await renderScanMat(cv, imageUrl(event.data.preview));
+          self.postMessage({
+            type: 'ready',
+            suggestion: await suggestCalibration(cv, small),
+          });
+        } else self.postMessage({ type: 'ready' });
+      } finally {
+        small?.delete();
+      }
+      return;
+    }
     if (event.data.params && event.data.area) {
       const params = event.data.params,
         area = event.data.area;
@@ -52,6 +82,7 @@ self.onmessage = async (
       self.postMessage({ type: 'ready', box });
       return;
     }
+    const suggestion = event.data.suggestion;
     self.postMessage({
       type: 'progress',
       message: 'Aligning the full-resolution page…',
@@ -62,13 +93,19 @@ self.onmessage = async (
     const raw = await renderToCanonicalMat(cv, imageUrl(event.data.input));
     let result: ReturnType<typeof rotation>;
     try {
-      result = rotation(cv, raw, { pageBoundary: event.data.mode === 'page', skip: event.data.mode === 'skip' });
+      result = rotation(cv, raw, {
+        pageBoundary: event.data.mode === 'page',
+        skip: event.data.mode === 'skip',
+      });
       rotated = result.rotated;
     } finally {
       raw.delete();
     }
     alignedImage = rotated;
     rotated = undefined;
+    const emptyBox = suggestion
+      ? suggestEmptyBox(cv, alignedImage, suggestion, result.angle)
+      : undefined;
     drawMat(cv, full, alignedImage);
     preview.width = CALIBRATION_PREVIEW_WIDTH;
     preview.height = CALIBRATION_PREVIEW_EDGE;
@@ -83,6 +120,8 @@ self.onmessage = async (
       thumbnail,
       rect: result.rect,
       angle: result.angle,
+      suggestion,
+      emptyBox,
     });
   } catch (error) {
     self.postMessage({ type: 'error', message: decodeCVError(cv, error) });

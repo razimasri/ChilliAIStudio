@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import ts from 'typescript';import{readFile}from'node:fs/promises';
+const source=await readFile('src/utils/calibrationAssistanceAuthority.ts','utf8');
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText;
+const {CalibrationAssistanceAuthority}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const guard=new CalibrationAssistanceAuthority();let ticket=guard.reset();
+assert.equal(guard.acceptArea(ticket),true);assert.equal(guard.consumeBox(ticket),true);assert.equal(guard.consumeBox(ticket),false,'No automatic retry after a box suggestion');
+ticket=guard.reset();guard.editQuestion();assert.equal(guard.canSuggestArea(ticket),false,'Do not start recognition after manual input');assert.equal(guard.acceptArea(ticket),false,'Starting a gesture wins before its commit');
+ticket=guard.reset();guard.acceptArea(ticket);guard.editQuestion();assert.equal(guard.acceptArea(ticket),false,'A cleared suggestion cannot return');assert.equal(guard.consumeBox(ticket),false);
+ticket=guard.reset();guard.acceptArea(ticket);guard.editBox();assert.equal(guard.consumeBox(ticket),false,'Manual box wins');
+ticket=guard.reset();guard.reset();assert.equal(guard.acceptArea(ticket),false);assert.equal(guard.consumeBox(ticket),false,'Old page/rotation/alignment generations cannot apply');
+ticket=guard.reset(true,true);assert.equal(guard.acceptArea(ticket),false,'Existing calibration is never overwritten');
+console.log('Assistance authority: gesture/clear/manual precedence, single box attempt, existing selections and stale generations passed.');
