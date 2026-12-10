@@ -69,7 +69,7 @@ try{
  },{phoneSlow});
  await page.goto(server.resolvedUrls.local[0]);
  assert.equal(await page.evaluate(()=>window.mediaCalls),0,'camera permission must wait for the scan button');
- await page.getByRole('button',{name:phoneSlow?'Batch Scan':'Auto Scan',exact:true}).click();
+ await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
  let dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Automatic capture',{exact:true}).isChecked(),true,'live batch entry must start with automatic capture enabled');
  await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);

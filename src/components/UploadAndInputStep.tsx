@@ -521,45 +521,31 @@ export const UploadAndInputStep: React.FC<UploadAndInputStepProps> = ({
               </p>
             </div>
             <div className={`flex flex-col ${files.length ? 'items-start md:items-end' : 'items-center'} gap-3 max-w-xl`}>
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isLoadingFile}
-                className={`btn ${files.length ? 'btn-secondary' : 'btn-primary'}`}
-              >
-                {files.some((page) => page.isSample)
-                  ? 'Choose my exam'
-                  : files.length
-                    ? 'Add files'
-                    : 'Choose files'}
-              </button>
-              <div className={`flex flex-wrap items-center ${files.length ? 'justify-start md:justify-end' : 'justify-center'} gap-2.5`}>
+              <div className="flex items-center gap-2.5">
                 <button
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={isLoadingFile}
-                  className="btn btn-secondary"
+                  className={`btn ${files.length ? 'btn-secondary' : 'btn-primary'}`}
                 >
-                  <Camera size={20} />
-                  Camera Scan
+                  {files.some((page) => page.isSample)
+                    ? 'Choose my exam'
+                    : files.length
+                      ? 'Add files'
+                      : 'Choose files'}
                 </button>
                 <button
+                  type="button"
+                  aria-label="Auto Scan"
+                  title="Auto Scan"
                   onClick={() => { setBatchScanning(true); }}
                   disabled={isLoadingFile}
-                  className="btn btn-secondary"
+                  className="btn btn-secondary min-w-11 min-h-11 px-3"
                 >
-                  <Camera size={20} />
-                  Batch Scan
-                </button>
-                <button
-                  onClick={() => { setBatchScanning(true); }}
-                  disabled={isLoadingFile}
-                  className="btn btn-secondary"
-                >
-                  <Camera size={20} />
-                  Auto Scan
+                  <Camera size={20} aria-hidden="true" />
                 </button>
               </div>
               <p className={`text-xs text-[#b1a1a4] ${files.length ? 'text-left md:text-right max-w-sm' : 'text-center max-w-md'}`}>
-                Use the rear camera or choose a photo. If camera access is unavailable, use Choose files. Keep the full page visible on a contrasting surface.
+                Scan whole pages on a contrasting surface, or choose existing PDFs and images.
               </p>
             </div>
           </div>

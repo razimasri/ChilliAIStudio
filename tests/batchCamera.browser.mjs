@@ -55,7 +55,7 @@ try {
     await live.getByRole('checkbox',{name:'Automatic capture',exact:true}).uncheck();
     const manual=page.getByRole('dialog',{name:'Batch Scan',exact:true});await manual.waitFor();return manual;
   };
-  await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
+  await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
   let dialog=await manualDialog();
   const capture=dialog.getByRole('button',{name:'Capture',exact:true});
   const waitEnabled=async button=>page.waitForFunction(el=>!el.disabled,await button.elementHandle(),{timeout:120000});
@@ -154,14 +154,14 @@ try {
   // Permission failure keeps the existing imported exam intact; retry is possible.
   await page.getByRole('button',{name:'Add or replace scans',exact:true}).click();
   await page.evaluate(()=>window.permissionFailure=true);
-  await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
+  await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
   dialog=await manualDialog();await dialog.getByRole('alert').waitFor();
   assert.match(await dialog.getByRole('alert').innerText(),/Camera access was not allowed/);
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByRole('heading',{name:`Loaded pages (${count})`,exact:true}).waitFor();
   // Cancel while a correction is running: no partial import.
   await page.evaluate(()=>window.permissionFailure=false);
-  await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
+  await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
   dialog=await manualDialog();await waitEnabled(capture);await capture.click();
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await dialog.waitFor({state:'detached'});
@@ -169,7 +169,7 @@ try {
   assert.equal(await page.evaluate(()=>window.scanWorkers.size),0);
   // A permission result arriving after cancellation must release its new tracks.
   await page.evaluate(()=>window.delayCameraPermission=true);
-  await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
+  await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
   dialog=await manualDialog();
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.waitForTimeout(400);

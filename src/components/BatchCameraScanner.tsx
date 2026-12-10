@@ -90,7 +90,7 @@ export default function BatchCameraScanner({ onClose, onConfirm, onUsePhoneCamer
     void (async () => {
       try {
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
-          throw new Error('Live batch capture needs camera support and a secure HTTPS connection. Use Camera Scan or Choose files instead.');
+          throw new Error('Live batch capture needs camera support and a secure HTTPS connection. Use the phone-camera option under Tips & camera or Choose files instead.');
         current = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
           facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 },
         } });

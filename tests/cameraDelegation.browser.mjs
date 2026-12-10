@@ -26,10 +26,10 @@ try {
     });
     await page.goto(host+'__camera-host'+(delegated?'':'?denied'));
     const frame=page.frameLocator('iframe');
-    await frame.getByRole('button',{name:'Batch Scan',exact:true}).waitFor({timeout:15000}).catch(async error=>{console.log(await Promise.all(page.frames().map(async f=>({url:f.url(),text:await f.locator('body').innerText().catch(()=>'?')}))));throw error;});
+    await frame.getByRole('button',{name:'Auto Scan',exact:true}).waitFor({timeout:15000}).catch(async error=>{console.log(await Promise.all(page.frames().map(async f=>({url:f.url(),text:await f.locator('body').innerText().catch(()=>'?')}))));throw error;});
     const appFrame=page.frames().find(f=>f.url()===app);
     assert.equal(await appFrame.evaluate(()=>window.cameraRequests),0,'No stream request before click');
-    await frame.getByRole('button',{name:'Batch Scan',exact:true}).click();
+    await frame.getByRole('button',{name:'Auto Scan',exact:true}).click();
     if(delegated){
       await frame.getByRole('button',{name:'Capture',exact:true}).waitFor();
       await appFrame.waitForFunction(()=>{const v=document.querySelector('video');return v?.srcObject?.getVideoTracks().some(t=>t.readyState==='live')&&v.readyState>=2;});
