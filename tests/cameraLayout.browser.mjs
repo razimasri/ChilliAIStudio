@@ -38,7 +38,7 @@ try {
       };
     });
     await page.goto(server.resolvedUrls.local[0]);
-    await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
+    await page.getByRole('button',{name:'Auto Scan',exact:true}).click();
     let dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();
     const automatic=dialog.getByRole('checkbox',{name:'Automatic capture',exact:true});
     assert.equal(await automatic.isChecked(),true,'Live scanning starts automatically');

@@ -15,10 +15,10 @@ export function placeCapture(pages: BatchPage[], page: BatchPage, replaceId?: st
 }
 export function cameraError(error: unknown): string {
   if (error instanceof DOMException) {
-    if (error.name === 'NotAllowedError' || error.name === 'SecurityError') return 'Camera access was not allowed. Enable camera access in your browser, then try again. You can also use Camera Scan or Choose files.';
-    if (error.name === 'NotFoundError') return 'No camera was found. Use Camera Scan or Choose files instead.';
+    if (error.name === 'NotAllowedError' || error.name === 'SecurityError') return 'Camera access was not allowed. Enable camera access in your browser, then try again. You can also use Choose files.';
+    if (error.name === 'NotFoundError') return 'No camera was found. Use Choose files instead.';
     if (error.name === 'NotReadableError') return 'The camera could not be opened. Close other apps using it, then try again.';
-    if (error.name === 'OverconstrainedError') return 'This camera cannot provide the requested image. Try Camera Scan or Choose files.';
+    if (error.name === 'OverconstrainedError') return 'This camera cannot provide the requested image. Try Choose files.';
   }
   return error instanceof Error ? error.message : 'The scan could not be captured. Please try again.';
 }
@@ -40,7 +40,7 @@ const sessions = new WeakMap<MediaStreamTrack, Promise<CaptureSession>>();
 const MIN_SHORT_EDGE = 1600, MIN_LONG_EDGE = 2200;
 export function captureResolutionError(width: number, height: number): Error | undefined {
   if (Number.isFinite(width) && Number.isFinite(height) && Math.min(width, height) >= MIN_SHORT_EDGE && Math.max(width, height) >= MIN_LONG_EDGE) return;
-  return new Error(`This camera delivered only ${width} × ${height} pixels. Use Camera Scan or choose the original full-resolution photo; enlarging this frame cannot recover answer detail.`);
+  return new Error(`This camera delivered only ${width} × ${height} pixels. Choose the original full-resolution photo; enlarging this frame cannot recover answer detail.`);
 }
 function captureSession(track: MediaStreamTrack): Promise<CaptureSession> {
   let session = sessions.get(track);
@@ -113,7 +113,7 @@ export async function photograph(video: HTMLVideoElement, track: MediaStreamTrac
     try { blob = await session.capture.takePhoto(session.settings); }
     catch (error) {
       const reason = error instanceof Error ? ` ${error.message}` : '';
-      throw new Error(`Full-resolution photo capture failed.${reason} No preview frame was substituted. Retry, or use Camera Scan to take a photo with your phone’s camera app.`);
+      throw new Error(`Full-resolution photo capture failed.${reason} No preview frame was substituted. Retry, or use the phone-camera option under Tips & camera.`);
     }
     const url = URL.createObjectURL(blob);
     try {
@@ -134,7 +134,7 @@ export async function photograph(video: HTMLVideoElement, track: MediaStreamTrac
     // Keep the actual stream pixels; never expand a small video frame into a "600 DPI" photo.
     canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Could not capture this camera image. Try Camera Scan instead.');
+    if (!context) throw new Error('Could not capture this camera image. Try the phone-camera option under Tips & camera instead.');
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     return await canvasBlob(canvas);
   } finally { canvas.width = canvas.height = 0; }

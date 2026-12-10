@@ -41,13 +41,13 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <li>
           <strong className="text-white">Load your scans.</strong> Choose PDF,
           PNG or JPEG files, or use a sample. Scan at 600 DPI where possible.
-          For a phone photo, choose Camera Scan, keep the full sheet visible,
-          check the corrected preview and adjust corners or rotation before confirming.
-          For a stack, Batch Scan starts automatic capture; uncheck Automatic capture for a manual shutter. Choose Finish
-          Scanning to review and confirm the batch before calibration. Auto Scan captures
-          when the live page outline is steady and the captured photo passes its quality checks.
-          A brief scan preview appears, then the camera returns. Change sheets during the five-second countdown.
-          Pause/Resume and manual Capture remain available. If live camera detail is insufficient, use the phone-camera option. Download original photos in batch review if you need to compare them with the corrected scans.
+          Tap the camera icon to open automatic scanning. Keep the full sheet visible on a contrasting surface.
+          A brief corrected preview appears after each scan, then the camera returns. Change sheets during
+          the five-second countdown. Uncheck Automatic capture for a manual shutter, or use Pause/Resume.
+          Choose Finish to review and confirm the batch before calibration. If live camera detail is
+          insufficient, use the phone-camera option under Tips &amp; camera, then check the corrected
+          preview and adjust its corners before confirming. Download original photos in batch review
+          if you need to compare them with the corrected scans.
           Sample PDFs include their own names and answer keys: 27 answers for
           IGCSE, 30 for IBDP.
         </li>

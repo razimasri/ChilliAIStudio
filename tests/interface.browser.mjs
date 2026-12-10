@@ -28,7 +28,7 @@ try {
     await page.getByRole('button', { name: 'Guide', exact: true }).click();
     const guide = page.getByRole('dialog', { name: 'ChilliMark Guide' });
     await guide.waitFor();
-    await guide.getByText('v2.6 Birdseye', { exact: true }).waitFor();
+    await guide.getByText('v2.7 Birdseye', { exact: true }).waitFor();
     assert.equal(
       await guide
         .getByText(/fine-tuning handles|Load 10 Demo|Mark Threshold/)

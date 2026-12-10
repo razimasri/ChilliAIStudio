@@ -14,12 +14,21 @@ try {
       navigator.mediaDevices.getUserMedia=async()=>{window.cameraRequests++;throw new DOMException('Test permission denied','NotAllowedError');};
     });
     await page.goto(server.resolvedUrls.local[0]);
-    await page.getByRole('button',{name:'Batch Scan',exact:true}).waitFor();
+    const camera=page.getByRole('button',{name:'Auto Scan',exact:true});
+    await camera.waitFor();
+    assert.equal(await camera.count(),1,'Setup exposes one scanner entry');
+    assert.equal((await camera.innerText()).trim(),'','Scanner entry displays only the camera icon');
+    assert.equal(await page.getByRole('button',{name:/^(Camera Scan|Batch Scan)$/}).count(),0,'Duplicate scan buttons are removed');
+    assert.equal(await page.title(),'ChilliMark — v2.7 Birdseye');
+    await page.getByRole('banner').getByText('v2.7 Birdseye',{exact:true}).waitFor();
+    await page.screenshot({path:`/tmp/camera-icon-${viewport.width}.png`});
     assert.equal(await page.evaluate(()=>window.cameraRequests),0,'Loading must not request camera access');
-    await page.getByRole('button',{name:'Batch Scan',exact:true}).click();
+    await camera.click();
+    await page.getByRole('dialog',{name:'Auto Scan',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Automatic capture',{exact:true}).isChecked(),true,'Camera icon starts automatic scanning');
     await page.waitForFunction(()=>window.cameraRequests>0);
     await page.getByText('Camera access was not allowed.',{exact:false}).waitFor();
     await page.close();
   }
-  console.log('Desktop and mobile: no camera request on load; clicking Batch Scan requests access and handles denial. Studio camera delegation remains declared.');
+  console.log('Desktop and mobile: no camera request on load; clicking the Auto Scan camera icon requests access and handles denial. Studio camera delegation remains declared.');
 } finally {await browser.close();await server.close();}
