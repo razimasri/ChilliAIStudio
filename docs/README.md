@@ -26,6 +26,6 @@ The [main README](../README.md) describes the current v2.7 Birdseye workflow. Th
 
 ## Future work
 
-- [Version 3: Cayenne](cayenne-roadmap.md): teacher workflow improvements; not implemented by Birdseye cleanup.
+- [Version 3: Cayenne](cayenne-roadmap.md): Swiss visual identity, stable page/student management, post-marking and key corrections, optional local name OCR and recoverable sessions. Planned scope, not implemented Birdseye features.
 - [Performance follow-ups](performance-follow-ups.md): unresolved experiments, not active runtime options.
 - [Grid-based alignment research](future-alignment.md): separate from the current calibration-area suggestions; these do not replace registration.
