@@ -17,6 +17,7 @@
     "test:loading": "node tests/deferredLoading.browser.mjs",
     "test:workers": "node tests/markingWorker.browser.mjs",
     "test:interface": "node tests/interface.browser.mjs",
+    "test:help": "node tests/help.browser.mjs",
     "test:desktop": "node tests/desktopLayout.browser.mjs",
     "test:worker-policy": "node tests/workerPolicy.mjs",
     "test:native-pdf": "node tests/nativePdf.browser.mjs",

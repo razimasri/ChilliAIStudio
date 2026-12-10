@@ -24,11 +24,13 @@ try {
       isMobile: width < 500,
     });
     await page.goto(origin);
-    assert.match(await page.title(), /v2\.6 Birdseye/);
+    assert.match(await page.title(), /v2\.7 Birdseye/);
     await page.getByRole('button', { name: 'Guide', exact: true }).click();
-    const guide = page.getByRole('dialog', { name: 'ChilliMark Guide' });
+    const guide = page.getByRole('dialog', { name: 'ChilliMark', exact: true });
     await guide.waitFor();
+    await guide.getByRole('tab', { name: 'About', exact: true }).click();
     await guide.getByText('v2.7 Birdseye', { exact: true }).waitFor();
+    await guide.getByRole('tab', { name: 'Guide', exact: true }).click();
     assert.equal(
       await guide
         .getByText(/fine-tuning handles|Load 10 Demo|Mark Threshold/)
