@@ -47,6 +47,7 @@ try {
   await proceed.click({timeout:120000});
   const canvas = page.getByLabel('Question area selection', {exact:true});
   await canvas.waitFor({timeout:120000});
+  await page.getByRole('button', {name:'Next: Select Box',exact:true}).click({timeout:120000});
   // The quick thumbnail appears first; the status disappearing proves native
   // PDF decoding, calibration worker startup and SIMD WASM loading completed.
   await page.locator('#calibration-preparation').waitFor({state:'hidden',timeout:120000});

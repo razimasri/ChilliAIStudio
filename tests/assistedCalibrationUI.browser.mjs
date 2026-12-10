@@ -42,7 +42,7 @@ try{
    const events=await page.evaluate(()=>({events:window.events,painted:window.previewPainted}));
    const suggestion=events.events.find(e=>e.reply&&e.suggestion&&!e.image);
    timing.push({previewToSuggestion:Math.max(0,suggestion.time-events.painted)});
-   assert.ok(!events.events.some(e=>e.reply&&e.image&&e.time<suggestion.time),'Suggestion must arrive before native detail');
+   assert.equal(events.events.some(e=>e.action==='native'),false,'A suggested outline must await teacher confirmation before native preparation');
    await next.click();
    const mark=page.getByRole('button',{name:'Mark Exams',exact:true});await page.waitForFunction(()=>window.calibrationParams.w>0,null,{timeout:120000});
    assert.equal(await mark.isEnabled(),true,'Suggested empty box is measured by the existing native path');
@@ -51,6 +51,9 @@ try{
    assert.equal(await page.getByRole('heading',{name:'Select one empty box',exact:true}).isVisible(),true,'No automatic marking');
    await page.screenshot({path:'/tmp/assisted-calibration-mobile.png'});
   }else if(mode==='clear'){
+   await next.click();
+   await page.waitForFunction(()=>window.pendingNative.length===1,null,{timeout:120000});
+   await page.getByRole('button',{name:'1. Question area',exact:true}).click();
    await page.getByRole('button',{name:'Clear selection',exact:true}).click();
    assert.equal(await next.isDisabled(),true);
    await page.waitForFunction(()=>window.pendingNative.length===1,null,{timeout:120000});
@@ -59,9 +62,10 @@ try{
    assert.equal(await page.evaluate(()=>window.calibrationParams.x2),0,'Late native suggestion cannot undo Clear');
    assert.equal(await next.isDisabled(),true);
   }else{
-   if(mode==='unavailable-reference')await page.waitForFunction(()=>window.calibrationParams.templateDataUrl,null,{timeout:120000});
    const b=await canvas.boundingBox();await page.mouse.move(b.x+b.width*.2,b.y+b.height*.3);await page.mouse.down();await page.mouse.move(b.x+b.width*.8,b.y+b.height*.85,{steps:5});await page.mouse.up();
    assert.equal(await next.isEnabled(),true,'Manual drawing remains available');
+   assert.equal(await page.evaluate(()=>window.events.some(e=>e.action==='native')),false,'Drawing alone must not submit calibration');
+   await next.click();
    if(mode==='manual-before-warm'){
     await page.waitForFunction(()=>window.pendingWarm.length===1,null,{timeout:60000});
     await page.evaluate(()=>{window.holdWarm=false;window.pendingWarm.splice(0).forEach(fn=>fn());});
@@ -77,6 +81,7 @@ try{
     for(const axis of ['x1','y1','x2','y2'])assert.ok(Math.abs(actual[axis]-expected[axis])<=2,'Late recognition cannot replace teacher '+axis);
     assert.equal(await page.getByText('Suggested calibration area. Review, then continue.',{exact:true}).count(),0);
    }
+   await page.waitForFunction(()=>window.calibrationParams.templateDataUrl,null,{timeout:120000});
    assert.equal(await page.getByRole('alert').count(),0,'Unavailable assistance is not an error');
   }
   assert.equal(await page.evaluate(()=>window.calibrationWorkers.size),1,'One calibration runtime is reused');

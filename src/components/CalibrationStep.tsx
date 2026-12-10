@@ -48,6 +48,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
   const calibration = useRef<CalibrationClient>();
   const assistance = useRef(new CalibrationAssistanceAuthority());
   const assistanceTicket = useRef(0);
+  const confirmQuestionArea = useRef<(() => void) | null>(null);
   const centreSuggestedBox = useRef(false);
   const [suggestedArea, setSuggestedArea] = useState(false);
   const [suggestedBox, setSuggestedBox] = useState<Area | null>(null);
@@ -110,16 +111,27 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
   const [qAreaImage, setQAreaImage] = useState<HTMLCanvasElement | null>(null);
 
   const [templateError, setTemplateError] = useState<string | null>(null);
+  // A native preparation failure must not replace/disable the preview editor.
+  const visibleTemplateError =
+    step === 'sampleBox' || !previewUrl ? templateError : null;
   const [alignmentError, setAlignmentError] = useState(false);
   const [preparationAttempt, setPreparationAttempt] = useState(0);
   const [showAlignmentSettings, setShowAlignmentSettings] = useState(false);
   useEffect(() => {
-    if (alignmentError) setShowAlignmentSettings(true);
-  }, [alignmentError]);
+    if (alignmentError && step === 'sampleBox') setShowAlignmentSettings(true);
+  }, [alignmentError, step]);
 
   // Show the small raster before starting native rasterization/alignment.
   useEffect(() => {
     const controller = new AbortController();
+    let confirm!: () => void;
+    const confirmed = new Promise<void>((resolve) => {
+      confirm = resolve;
+    });
+    confirmQuestionArea.current = confirm;
+    // A retry in stage two is itself an explicit request to prepare. Initial
+    // loading and alignment-setting changes stay in the question-area editor.
+    if (step === 'sampleBox') confirm();
     const client = new CalibrationClient();
     calibration.current = client;
     const ticket = assistance.current.reset(
@@ -206,10 +218,19 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
           await new Promise((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(resolve)),
           );
+          controller.signal.throwIfAborted();
+          setIsInitializingTemplate(false);
         } catch (error) {
           if (controller.signal.aborted) return;
+          if (!previewImage.current) throw error;
+          // Fetching optional recognition input must not reject a usable view.
+          setIsInitializingTemplate(false);
         }
+        // Recognition draws an outline only. Do not submit the native page or
+        // run alignment until the teacher accepts the area with Next.
+        await confirmed;
         controller.signal.throwIfAborted();
+        setIsInitializingTemplate(true);
         setPreparation('Preparing the detail view in the background…');
         const raster = await getExamPage(
           firstFile,
@@ -269,6 +290,9 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     void prepare();
     return () => {
       controller.abort();
+      confirm();
+      if (confirmQuestionArea.current === confirm)
+        confirmQuestionArea.current = null;
       client.dispose();
       if (calibration.current === client) calibration.current = undefined;
       releasePreview?.();
@@ -690,7 +714,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
 
   const mainPointer = useCanvasPointer({
     mode: tool,
-    disabled: !previewUrl || !!templateError,
+    disabled: !previewUrl || !!visibleTemplateError,
     coordinateSize: { width: TEMPLATE_WIDTH, height: TEMPLATE_HEIGHT },
     viewport: workspaceRef,
     onPreview: (start, end, drawing) => {
@@ -764,11 +788,17 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     setTool('draw');
     setStep(next);
     if (next === 'qArea') {
+      setShowAlignmentSettings(false);
       setQAreaImage(null);
       setSampleSelection(null);
       setIsSnapping(false);
     }
     if (next === 'sampleBox') {
+      if (templateError) setPreparationAttempt((attempt) => attempt + 1);
+      else if (!canonicalTemplateDataUrl) {
+        setIsInitializingTemplate(true);
+        confirmQuestionArea.current?.();
+      }
       if (previewImage.current)
         setQAreaImage(
           cropCalibrationView(previewImage.current.image, params, false),
@@ -795,7 +825,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
         className="order-3 lg:order-1 flex-1 min-h-0 min-w-0 overflow-auto overscroll-contain relative lg:rounded-2xl lg:border lg:border-[#571622]"
         aria-busy={isSnapping}
       >
-        {isInitializingTemplate && previewUrl && !templateError && (
+        {isInitializingTemplate && previewUrl && !visibleTemplateError && (
           <div
             role="status"
             className="absolute top-2 right-2 z-20 pointer-events-none rounded bg-[#240c10]/70 px-2 py-1 text-xs text-[#d8c7ca] lg:hidden"
@@ -803,8 +833,8 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
             Loading detail…
           </div>
         )}
-        {(!previewUrl && !templateError) ||
-        (step === 'sampleBox' && !qAreaImage && !templateError) ? (
+        {(!previewUrl && !visibleTemplateError) ||
+        (step === 'sampleBox' && !qAreaImage && !visibleTemplateError) ? (
           <div role="status" className="p-8 text-center">
             <span
               className="inline-block w-8 h-8 border-4 border-[#571622] border-t-[#f3b0ba] rounded-full animate-spin mb-3"
@@ -816,9 +846,9 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
                 : preparation}
             </p>
           </div>
-        ) : templateError ? (
+        ) : visibleTemplateError ? (
           <div role="alert" className="p-8 text-rose-300">
-            <p>Could not prepare this page: {templateError}</p>
+            <p>Could not prepare this page: {visibleTemplateError}</p>
             {alignmentError && (
               <p>
                 Check the scan orientation, or choose Whole page if this sheet
@@ -1023,7 +1053,9 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
               <button
                 aria-current={step === 'sampleBox' ? 'step' : undefined}
                 disabled={
-                  !previewUrl || !!templateError || params.x2 <= params.x1
+                  !previewUrl ||
+                  !!visibleTemplateError ||
+                  params.x2 <= params.x1
                 }
                 onClick={() => changeStep('sampleBox')}
                 className={`min-h-11 flex-1 px-3 rounded-lg text-sm disabled:opacity-40 ${step === 'sampleBox' ? 'bg-[#8c1529]' : 'bg-[#18090b]'}`}
@@ -1064,7 +1096,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
                 ? 'Draw a rectangle around the complete answer grid, then choose Next.'
                 : 'Draw around one empty box. A little surrounding space is fine; the outline snaps to the box.'}
             </p>
-            {isInitializingTemplate && previewUrl && !templateError && (
+            {isInitializingTemplate && previewUrl && !visibleTemplateError && (
               <p
                 id="calibration-preparation"
                 role="status"
@@ -1188,7 +1220,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
             <button
               onClick={() => changeStep('sampleBox')}
               disabled={
-                !previewUrl || !!templateError || params.x2 <= params.x1
+                !previewUrl || !!visibleTemplateError || params.x2 <= params.x1
               }
               className="btn btn-primary min-h-12 flex-1 lg:w-full"
             >
@@ -1199,7 +1231,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
               onClick={onProceedToMark}
               disabled={
                 isInitializingTemplate ||
-                !!templateError ||
+                !!visibleTemplateError ||
                 !canonicalTemplateDataUrl ||
                 !hasValidBox ||
                 isDrawingBox ||
