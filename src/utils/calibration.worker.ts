@@ -15,7 +15,12 @@ import {
   decodeCVError,
 } from './omrEngine';
 import { imageUrl, canvasBlob, releaseAllImages } from './imageStore';
-import { createRasterCanvas, drawMat, rasterContext } from './rasterIO';
+import {
+  createRasterCanvas,
+  drawMat,
+  rasterContext,
+  type RasterCanvas,
+} from './rasterIO';
 import {
   CALIBRATION_PREVIEW_EDGE,
   CALIBRATION_PREVIEW_WIDTH,
@@ -33,8 +38,7 @@ self.onmessage = async (
   }>,
 ) => {
   let cv: any, rotated: any;
-  const full = createRasterCanvas(),
-    preview = createRasterCanvas();
+  let full: RasterCanvas | undefined, preview: RasterCanvas | undefined;
   try {
     self.postMessage({
       type: 'progress',
@@ -57,6 +61,10 @@ self.onmessage = async (
             suggestion: await suggestCalibration(cv, small),
           });
         } else self.postMessage({ type: 'ready' });
+      } catch {
+        // Recognition is optional, including image decoding and unsupported
+        // preview operations. Native calibration remains authoritative.
+        self.postMessage({ type: 'ready' });
       } finally {
         small?.delete();
       }
@@ -103,9 +111,16 @@ self.onmessage = async (
     }
     alignedImage = rotated;
     rotated = undefined;
-    const emptyBox = suggestion
-      ? suggestEmptyBox(cv, alignedImage, suggestion, result.angle)
-      : undefined;
+    let emptyBox;
+    try {
+      emptyBox = suggestion
+        ? suggestEmptyBox(cv, alignedImage, suggestion, result.angle)
+        : undefined;
+    } catch {
+      /* An optional box must never reject a prepared native page. */
+    }
+    full = createRasterCanvas();
+    preview = createRasterCanvas();
     drawMat(cv, full, alignedImage);
     preview.width = CALIBRATION_PREVIEW_WIDTH;
     preview.height = CALIBRATION_PREVIEW_EDGE;
@@ -124,10 +139,18 @@ self.onmessage = async (
       emptyBox,
     });
   } catch (error) {
-    self.postMessage({ type: 'error', message: decodeCVError(cv, error) });
+    self.postMessage({
+      type: 'error',
+      message: decodeCVError(cv, error),
+      code:
+        error instanceof Error && error.name === 'AlignmentError'
+          ? 'alignment'
+          : undefined,
+    });
   } finally {
     rotated?.delete();
-    full.width = full.height = preview.width = preview.height = 0;
+    if (full) full.width = full.height = 0;
+    if (preview) preview.width = preview.height = 0;
     releaseAllImages();
   }
 };

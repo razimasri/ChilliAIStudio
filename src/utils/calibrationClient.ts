@@ -21,6 +21,13 @@ type Request = {
   params?: CalibrationParams;
   area?: Area;
 };
+/** A crashed/blocked worker is different from a rejected scan or box. */
+export class CalibrationWorkerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CalibrationWorkerError';
+  }
+}
 /** One runtime and one aligned Mat per calibration screen, never per exam page. */
 export class CalibrationClient {
   private worker?: Worker;
@@ -72,15 +79,22 @@ export class CalibrationClient {
           this.pending = undefined;
           pending.cleanup();
           if (reply.type === 'ready') pending.resolve(reply);
-          else
-            pending.reject(
-              new Error(reply.message || 'Could not calibrate the page.'),
+          else {
+            const error = new Error(
+              reply.message || 'Could not calibrate the page.',
             );
+            if (reply.code === 'alignment') error.name = 'AlignmentError';
+            pending.reject(error);
+          }
         };
-        worker.onerror = () => {
+        worker.onerror = (event) => {
           if (this.worker === worker)
             this.stop(
-              new Error('Could not initialize background calibration.'),
+              new CalibrationWorkerError(
+                event.message
+                  ? `Background calibration stopped: ${event.message}`
+                  : 'The browser stopped background calibration. Retry preparation; if it keeps failing, reload the app.',
+              ),
             );
         };
         worker.onmessageerror = () => {
@@ -126,11 +140,29 @@ export class CalibrationClient {
       throw new Error('Calibration is already processing a selection.');
     this.cached = false;
     this.alignedInput = undefined;
-    const result = await this.request<PreparedCalibration>(
-      { input, mode, suggestion },
-      signal,
-      progress,
-    );
+    let result: PreparedCalibration;
+    try {
+      result = await this.request<PreparedCalibration>(
+        { input, mode, suggestion },
+        signal,
+        progress,
+      );
+    } catch (error) {
+      // A fatal worker event can follow optional preview analysis. Start one
+      // clean runtime and prepare the same pixels/mode without assistance.
+      // Never retry a real alignment/measurement error or change engines.
+      if (
+        !(error instanceof CalibrationWorkerError) ||
+        signal.aborted ||
+        this.closed
+      )
+        throw error;
+      result = await this.request<PreparedCalibration>(
+        { input, mode },
+        signal,
+        progress,
+      );
+    }
     signal.throwIfAborted();
     this.alignedInput = result.image;
     this.cached = true;

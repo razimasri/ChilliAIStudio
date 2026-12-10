@@ -110,10 +110,12 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
   const [qAreaImage, setQAreaImage] = useState<HTMLCanvasElement | null>(null);
 
   const [templateError, setTemplateError] = useState<string | null>(null);
+  const [alignmentError, setAlignmentError] = useState(false);
+  const [preparationAttempt, setPreparationAttempt] = useState(0);
   const [showAlignmentSettings, setShowAlignmentSettings] = useState(false);
   useEffect(() => {
-    if (templateError) setShowAlignmentSettings(true);
-  }, [templateError]);
+    if (alignmentError) setShowAlignmentSettings(true);
+  }, [alignmentError]);
 
   // Show the small raster before starting native rasterization/alignment.
   useEffect(() => {
@@ -128,7 +130,10 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     setSuggestedArea(false);
     setSuggestedBox(null);
     centreSuggestedBox.current = false;
-    const warm = client.warm(controller.signal).catch(() => {});
+    const warm = client.warm(controller.signal).then(
+      () => true,
+      () => false,
+    );
     let assistanceWork: Promise<CalibrationSuggestion | undefined> = warm.then(
       () => undefined,
     );
@@ -136,6 +141,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     const owned: string[] = [];
     setIsInitializingTemplate(true);
     setTemplateError(null);
+    setAlignmentError(false);
     setPreviewUrl(null);
     setPrepared(null);
     setCanonicalTemplateDataUrl(null);
@@ -166,9 +172,10 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
             await fetch(preview.url, { signal: controller.signal })
           ).blob();
           assistanceWork = warm
-            .then(() => {
+            .then((ready) => {
               controller.signal.throwIfAborted();
               if (
+                !ready ||
                 qGesture.current ||
                 latestParams.current.x2 > latestParams.current.x1 ||
                 !assistance.current.canSuggestArea(ticket)
@@ -243,6 +250,9 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
         });
       } catch (error) {
         if (!controller.signal.aborted) {
+          setAlignmentError(
+            error instanceof Error && error.name === 'AlignmentError',
+          );
           setTemplateError(
             error instanceof Error
               ? error.message
@@ -251,7 +261,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
           setIsInitializingTemplate(false);
           setIsSnapping(false);
           setSnapStatus(
-            'Could not prepare full-resolution detail. Go back and try again.',
+            'Could not prepare full-resolution detail. Retry preparation.',
           );
         }
       }
@@ -269,6 +279,7 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
     firstFile.rotation,
     firstFile.dataUrl,
     params.alignmentMode,
+    preparationAttempt,
   ]);
 
   // A preview selection is in the unaligned template frame. Upgrade it using
@@ -807,9 +818,20 @@ export const CalibrationStep: React.FC<CalibrationStepProps> = ({
           </div>
         ) : templateError ? (
           <div role="alert" className="p-8 text-rose-300">
-            Could not prepare this page: {templateError} Go back and check the
-            scan orientation and resolution, or choose Whole page if this sheet
-            has no large printed contour.
+            <p>Could not prepare this page: {templateError}</p>
+            {alignmentError && (
+              <p>
+                Check the scan orientation, or choose Whole page if this sheet
+                has no large printed contour.
+              </p>
+            )}
+            <button
+              type="button"
+              className="mt-3 min-h-11 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-600"
+              onClick={() => setPreparationAttempt((attempt) => attempt + 1)}
+            >
+              Retry preparation
+            </button>
           </div>
         ) : (
           <div className="min-h-full min-w-full w-max p-2 lg:p-4 flex">
