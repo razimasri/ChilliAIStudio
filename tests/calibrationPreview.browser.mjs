@@ -43,21 +43,15 @@ try {
         this.calibration = String(url).includes('calibration.worker');
         if (this.calibration) {
           window.liveCalibrationWorkers.add(this);
-          const canvas = document.querySelector(
-            'canvas[aria-label="Question area selection"]',
-          );
-          window.workerPreviewSnapshots.push({
-            width: canvas?.width,
-            height: canvas?.height,
-            painted:
-              canvas?.getContext('2d').getImageData(0, 0, 1, 1).data[3] === 255,
-          });
+
         }
       }
       set onmessage(handler) {
         super.onmessage =
           handler &&
           ((event) => {
+            if(this.calibration&&event.data.type==='ready'&&event.data.suggestion&&!event.data.image){handler({data:{...event.data,suggestion:undefined}});return;}
+
             if (
               this.calibration &&
               event.data.type === 'ready' &&
@@ -87,7 +81,11 @@ try {
         return super.onmessage;
       }
       postMessage(data, ...args) {
-        if (this.calibration)
+        if(this.calibration&&data.input&&!data.params){
+          const canvas=document.querySelector('canvas[aria-label="Question area selection"]');
+          window.workerPreviewSnapshots.push({width:canvas?.width,height:canvas?.height,painted:canvas?.getContext('2d').getImageData(0,0,1,1).data[3]===255});
+        }
+        if (this.calibration&&!data.action)
           window.calibrationRequests.push({
             input: !!data.input,
             measure: !!data.params,
@@ -394,7 +392,7 @@ try {
     mapping.snapshots[0].width <= 1200 &&
       mapping.snapshots[0].height <= 1200 &&
       mapping.snapshots[0].painted,
-    'Preview must paint before background worker starts',
+    'Preview must paint before full-resolution preparation starts',
   );
   const dimensions = await page
     .getByLabel('Empty box selection', { exact: true })

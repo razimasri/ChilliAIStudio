@@ -1,3 +1,4 @@
+import type { CalibrationSuggestion, Area } from './assistedCalibration';
 import type { CalibrationParams } from '../types';
 import type { measureSelectedBox } from './calibrationSelection';
 export interface PreparedCalibration {
@@ -5,12 +6,21 @@ export interface PreparedCalibration {
   thumbnail: Blob;
   rect: [number, number, number, number];
   angle: number;
+  suggestion?: CalibrationSuggestion;
+  emptyBox?: Area;
 }
 export interface MeasuredCalibration {
   box: ReturnType<typeof measureSelectedBox>;
 }
-type Area = { x1: number; y1: number; x2: number; y2: number };
-type Request = { mode?: 'contour' | 'page' | 'skip'; input?: Blob; params?: CalibrationParams; area?: Area };
+type Request = {
+  action?: 'warm' | 'assist';
+  preview?: Blob;
+  suggestion?: CalibrationSuggestion;
+  mode?: 'contour' | 'page' | 'skip';
+  input?: Blob;
+  params?: CalibrationParams;
+  area?: Area;
+};
 /** One runtime and one aligned Mat per calibration screen, never per exam page. */
 export class CalibrationClient {
   private worker?: Worker;
@@ -96,18 +106,28 @@ export class CalibrationClient {
       }
     });
   }
+  async warm(signal: AbortSignal): Promise<void> {
+    await this.request({ action: 'warm' }, signal, () => {});
+  }
+  assist(
+    preview: Blob,
+    signal: AbortSignal,
+  ): Promise<{ suggestion?: CalibrationSuggestion }> {
+    return this.request({ action: 'assist', preview }, signal, () => {});
+  }
   async prepare(
     input: Blob,
     signal: AbortSignal,
     progress: (message: string) => void,
     mode: 'contour' | 'page' | 'skip' = 'contour',
+    suggestion?: CalibrationSuggestion,
   ): Promise<PreparedCalibration> {
     if (this.pending)
       throw new Error('Calibration is already processing a selection.');
     this.cached = false;
     this.alignedInput = undefined;
     const result = await this.request<PreparedCalibration>(
-      { input, mode },
+      { input, mode, suggestion },
       signal,
       progress,
     );

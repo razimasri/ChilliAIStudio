@@ -60,7 +60,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
             Names are optional; keep them in page order.
           </li>
           <li>
-            <strong className="text-white">Select the answer grid.</strong> Draw around all the answer boxes on the first page. Choose Next: Select Box.
+            <strong className="text-white">Select the answer grid.</strong> Check the suggested area, or draw around all the answer boxes on the first page. Choose Next: Select Box.
           </li>
           <li>
             <strong className="text-white">Select an empty box.</strong> Draw around one unmarked answer box, then choose Mark Exams.
