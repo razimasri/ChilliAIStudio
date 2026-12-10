@@ -63,7 +63,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
             <strong className="text-white">Select the answer grid.</strong> Check the suggested area, or draw around all the answer boxes on the first page. Choose Next: Select Box.
           </li>
           <li>
-            <strong className="text-white">Select an empty box.</strong> Draw around one unmarked answer box, then choose Mark Exams.
+            <strong className="text-white">Select an empty box.</strong> Check the suggested box, or draw around one unmarked answer box. Choose Mark Exams when it is ready.
           </li>
           <li>
             <strong className="text-white">Check uncertain answers.</strong> Tap the student’s answer, Blank or Unclear.

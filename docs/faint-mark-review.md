@@ -19,7 +19,7 @@ The original PDF and its answer key are not committed. `test:blank-review` runs 
 - `omrEngine.ts`: route keyed no-mark detections into review after existing classification.
 - `types.ts`, `reviewQueue.ts`, `AmbiguityModal.tsx`: carry/display the reason without suggesting the key's answer.
 - `grading.ts`: clear the reason when a teacher resolves the question; preserve existing score logic.
-- `HelpModal.tsx`, `ReadMe.md`: explain keyed-blank review.
+- `HelpModal.tsx`, `README.md`: explain keyed-blank review.
 - `blankReview.browser.mjs`, `sampleCalibration.ts`, `package.json`: synthetic/private-PDF regression support.
 - Existing interface and worker tests now expect keyed blanks to need review. The interface test confirms the genuine blanks, exercises Previous/revision across students, and reaches automatic results/CSV only after all reviews finish.
 

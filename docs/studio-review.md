@@ -1,5 +1,7 @@
 # Studio layout review and cleanup
 
+Historical audit of the commits named below. Later changes introduced the local SIMD runtime and reintroduced some removed assets. The [current cleanup audit](repository-cleanup.md) records the present file layout; statements here describe that earlier review.
+
 Reviewed Studio commits `1277f57` and `58e4006` against the last tested merge (`5140722`, Auto Scan). The Studio commit changes the upload panel's presentation and deletes editor-generated media/plans; it does not alter camera processing, calibration, answer recognition, scoring or results logic. Its refreshed layout, click handlers and subsequent Camera Scan label rename are retained unchanged.
 
 ## Finding and fix

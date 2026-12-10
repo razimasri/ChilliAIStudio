@@ -45,6 +45,8 @@ is excluded. Run timing tests without parallel builds or other heavy tests.
 
 ## Measured results
 
+Historical measurements from the SIMD implementation stage, before later deferred-annotation, native-PDF and calibration-confirmation changes. They are preserved evidence, not a fresh benchmark of the current release.
+
 Chromium in this environment reported 3 CPU cores and 8 GB device memory.
 These are medians of three warmed runs, rotating test order. Complete page
 marking includes image loading, annotation and image encoding (or clean review

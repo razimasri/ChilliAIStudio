@@ -17,13 +17,15 @@ Native rasters carry an explicit sourceScale through the renderer's compressed c
 
 After deskew, the existing registration maps the page onto the unchanged canonical canvas. Calibration still normalises the first template to that canvas. Review coordinates, native annotation output, names, scores, logos and exports retain the existing coordinate system. File metadata keeps conservative 600-DPI dimensions for memory planning; smaller input rasters do not increase worker limits. Source-profile caches are cleared with their PDF sources. Small previews keep their existing lazy path.
 
-## Validation
+## Release-time validation
+
+These outcomes were recorded for the v2.5 change. The current version comes from `src/utils/release.ts`; the current workflow is in the [README](../README.md).
 
 - `npm run build`.
 - `test:pdf-scan-profile`: 15 classification cases including 150/200/300/400/600/1200 DPI, vector/text overlays, partial and multiple images, anisotropy, rotated axes and userUnit.
 - `test:native-pdf`: constructs real image-only PDFs from IGCSE pages 1, 2, 13 at 300 DPI and IBDP pages 1, 7 at 400 DPI. Compares real worker answers, review flags and scores with independent 600-DPI rendering; checks canonical 4800×6840 annotations, cached native rasters, manual rotation and source-scale transfer. A real markBatch check verifies the ordinary scheduler forwards the metadata. A mixed 600-DPI calibration/300-DPI student-PDF check exposed one visually verified improvement on IGCSE page 13 Q3: native preparation avoids counting the damaged C border and correctly reads the filled D. That case has an explicit expected-answer check; all other outcomes must match. `NATIVE_BATCH_ONLY=1` runs that focused integration alone.
 - `test:loading`: preserves exact prepared pixels for 600-DPI inputs (including rotation), metadata-only upload, previews, priority/cancellation and source/URL cleanup.
-- `test:results`: PDF Creator v2.5, report contents, ZIP reuse and navigation.
+- `test:results`: PDF Creator release metadata, report contents, ZIP reuse and navigation.
 - `test:interface`: desktop/tablet/mobile setup and guide version, calibration, touch/mouse/pen selection, parallel marking, correction revisits and CSV flow.
 
 The broader DPI simulations are exploratory; their lower-resolution native-marking variants are not enabled. No new throughput claim is made from the implementation checks, and no private exam files are committed.
