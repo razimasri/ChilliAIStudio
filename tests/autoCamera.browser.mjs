@@ -11,7 +11,7 @@ try{
  page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  page.on('pageerror',error=>console.log('auto page error: '+error.message));
  await page.addInitScript(({phoneSlow})=>{
-  window.mediaCalls=0;window.autoTracks=[];window.autoWorkers=new Set();window.inspectCount=0;window.captureCount=0;window.stillAttempts=0;
+  window.mediaCalls=0;window.autoTracks=[];window.autoWorkers=new Set();window.inspectCount=0;window.captureCount=0;window.stillAttempts=0;window.stillTimes=[];
   const NativeWorker=Worker;
   window.Worker=class extends NativeWorker{
    constructor(...args){super(...args);this.stopped=false;window.autoWorkers.add(this);}
@@ -60,7 +60,7 @@ try{
   Object.defineProperty(window,'ImageCapture',{value:class {
    async getPhotoCapabilities(){return {imageWidth:{max:2400},imageHeight:{max:3400},fillLightMode:['off']};}
    async takePhoto(settings){
-    window.stillAttempts++;
+    window.stillAttempts++;window.stillTimes.push(performance.now());clearInterval(window.handheldTimer);
     if(settings?.imageWidth!==2400||settings?.imageHeight!==3400)throw new Error('Still photo dimensions were not requested');
     if(window.failStill){window.failStill=false;throw new Error('Test still-camera failure');}
     return await new Promise(resolve=>(window.useSharpStill?window.sharpStillCanvas:window.stillCanvas).toBlob(resolve));
@@ -76,21 +76,32 @@ try{
  const calls=await page.evaluate(()=>window.mediaCalls);
  const show=async(number=0,kind='page',shift=0)=>page.evaluate(({number,kind,shift})=>window.scene(number,kind,shift),{number,kind,shift});
  const count=async expected=>dialog.getByText(`${expected} ${expected===1?'sheet':'sheets'} captured`,{exact:true}).waitFor({timeout:120000});
+ const preview=async()=>{
+  const image=dialog.getByRole('img',{name:'Captured scan',exact:true});
+  await image.waitFor({timeout:15000});
+  await image.evaluate(img=>img.decode());
+  const bounds=await image.boundingBox();
+  assert.ok(bounds&&bounds.width>=388&&bounds.height>=842,'successful scan preview fills the phone viewport');
+  await page.screenshot({path:'/tmp/scanner-captured-preview.png'});
+  await image.waitFor({state:'hidden',timeout:5000});
+ };
  await page.evaluate(()=>window.useSharpStill=true);
  if(phoneSlow)await page.evaluate(()=>window.startHandheld(1,'blurred'));
  else await show(1,'blurred');
- await dialog.getByLabel('Detected document',{exact:true}).waitFor({timeout:30000});
+ const outline=dialog.getByLabel('Detected document',{exact:true});
+ await outline.waitFor({timeout:30000});
+ await page.waitForFunction(()=>document.querySelector('svg[aria-label="Detected document"]')?.getAttribute('data-state')==='capturing',null,{timeout:30000});
+ assert.equal(await outline.locator('polygon').getAttribute('stroke'),'#34d399','outline is green during capture');
  await count(1);
  assert.equal(await page.evaluate(()=>window.stillAttempts),1,'soft preview should trigger a candidate still without Capture taps');
- await page.evaluate(()=>window.useSharpStill=false);
- const outline=dialog.getByLabel('Detected document',{exact:true});
- await outline.waitFor();
- await page.waitForFunction(()=>document.querySelector('svg[aria-label="Detected document"]')?.getAttribute('data-state')==='captured',null,{timeout:10000});
- assert.equal(await outline.getAttribute('data-state'),'captured');
- const geometry=await outline.evaluate(svg=>({box:svg.getBoundingClientRect().toJSON(),viewBox:svg.getAttribute('viewBox'),fit:svg.getAttribute('preserveAspectRatio'),video:svg.parentElement.querySelector('video').getBoundingClientRect().toJSON()}));
+ await preview();
+ assert.equal(await outline.locator('polygon').getAttribute('stroke'),'#f43f5e','camera returns to a red outline during the countdown');
+ const geometry=await outline.evaluate(svg=>({box:svg.getBoundingClientRect().toJSON(),fit:svg.getAttribute('preserveAspectRatio'),video:svg.parentElement.querySelector('video').getBoundingClientRect().toJSON()}));
  assert.equal(geometry.fit,'xMidYMid meet','overlay must share the video letterbox transform');
  assert.ok(Math.abs(geometry.box.width-geometry.video.width)<1&&Math.abs(geometry.box.height-geometry.video.height)<1,'outline viewport must track the rendered video');
- await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
+ await dialog.getByRole('status').filter({hasText:'Change sheet'}).waitFor();
+ await dialog.getByRole('button',{name:'Pause',exact:true}).click();
+ await page.evaluate(()=>window.useSharpStill=false);
  if(phoneSlow){
   assert.ok(await page.evaluate(()=>window.handheldFrames)>=5,'handheld preview must actually change while detection and the fresh shutter check run');
   const assertToolbar=async()=>{
@@ -103,27 +114,26 @@ try{
    assert.equal(await dialog.getByRole('button',{name:/^(Pause|Resume)$/}).isVisible(),true,'pause/resume control must stay visible in either mode');
   };
   await assertToolbar();
-  await dialog.getByRole('button',{name:'Pause',exact:true}).click();
   await dialog.getByRole('status').filter({hasText:'Paused'}).waitFor();
   await dialog.getByLabel('Automatic capture',{exact:true}).uncheck();
   dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();await assertToolbar();
   assert.match(await dialog.getByRole('status').innerText(),/Manual mode/,'manual status must update immediately, even on a slow worker');
   await page.screenshot({path:'/tmp/automatic-toolbar-manual.png'});
   assert.equal(await dialog.getByRole('button',{name:/^(Pause|Resume)$/}).isDisabled(),true,'manual mode keeps the pause control visibly disabled');
+  await page.evaluate(()=>window.startHandheld(2));
   await dialog.getByLabel('Automatic capture',{exact:true}).check();
   dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();await assertToolbar();
   assert.doesNotMatch(await dialog.getByRole('status').innerText(),/Paused|Manual mode/,'reenabling auto must immediately clear stale manual/pause text');
   await page.screenshot({path:'/tmp/automatic-toolbar-auto.png'});
   assert.equal(await dialog.getByRole('button',{name:'Pause',exact:true}).isEnabled(),true,'turning automatic capture on must arm it unpaused');
-  await page.waitForTimeout(2200);
-  assert.equal(await page.evaluate(()=>window.captureCount),1,'slow analysis must preserve duplicate locking');
-  await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:30000});
-  await page.evaluate(()=>window.startHandheld(2));await count(2);
-  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
-  assert.equal(await page.evaluate(()=>window.stillAttempts),2,'two real still photos must occur without shutter taps');
-  assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'slow capture must retain one camera stream');
-  await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:30000});
+  await count(2);await preview();
+  await dialog.getByRole('button',{name:'Pause',exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.stillAttempts),2,'second still must capture automatically without ever showing the bare desk');
+  const stillTimes=await page.evaluate(()=>window.stillTimes);
+  assert.ok(stillTimes[1]-stillTimes[0]>=5000,'automatic captures must respect the five-second cooldown');
+  assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'captures retain one camera stream');
   await show(3,'blurred');
+  await dialog.getByRole('button',{name:'Resume',exact:true}).click();
   await dialog.getByRole('alert').filter({hasText:/blurry|detail|focus/i}).waitFor({timeout:30000});
   assert.equal(await dialog.getByText('2 sheets captured',{exact:true}).count(),1,'a genuinely blurred photo must never be added');
   assert.equal(await page.evaluate(()=>window.stillAttempts),3,'actual blur is validated after taking a candidate');
@@ -135,33 +145,24 @@ try{
   assert.equal(await page.evaluate(()=>window.autoWorkers.size),0);
   await dialog.getByRole('button',{name:'Confirm batch',exact:true}).click();await dialog.waitFor({state:'detached',timeout:180000});
   await page.getByRole('heading',{name:'Loaded pages (2)',exact:true}).waitFor();
-  console.log('Handheld slow phone: two automatic still captures during tremor/rotation/drift with 600ms delayed real inspection; soft-preview/sharp-still acceptance, actual blur rejection, duplicate/removal latch, import and cleanup passed without Capture clicks.');
+  console.log('Handheld slow phone: two automatic captures without a desk gap, five-second cooldown, red/green outline, full-screen timed scan previews, sharp-still acceptance, actual blur rejection, import and cleanup passed.');
  }else{
- await page.waitForTimeout(2200);assert.equal(await page.evaluate(()=>window.captureCount),1,'same stationary page duplicated');
- for(const [kind,shift] of [['page',70],['covered',0],['partial',0]]){
-  await show(1,kind,shift);await page.waitForTimeout(1800);
-  assert.equal(await page.evaluate(()=>window.captureCount),1,`${kind} unlocked a captured page`);
- }
- await dialog.getByRole('button',{name:'Pause',exact:true}).click();
  await dialog.getByRole('status').filter({hasText:'Paused'}).waitFor();
- await show(0);await page.waitForTimeout(1500);
- assert.equal(await page.evaluate(()=>window.captureCount),1,'pause captured');
+ await show(2,'partial');
  await dialog.getByRole('button',{name:'Resume',exact:true}).click();
- await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:10000});
- await show(2,'partial');await page.waitForTimeout(1800);assert.equal(await page.evaluate(()=>window.captureCount),1,'partial page captured');
+ await page.waitForTimeout(6000);
+ assert.equal(await page.evaluate(()=>window.captureCount),1,'partial page must not capture after cooldown');
  for(let i=0;i<10;i++){await show(2,'page',i%2?160:0);await page.waitForTimeout(180);}
  assert.equal(await page.evaluate(()=>window.captureCount),1,'moving page captured');
- await show(2);await count(2);
- await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
- // Pause does not disable manual fallback; its success still locks automatic capture.
+ await show(2);await count(2);await preview();
+ // Pause does not disable intentional manual capture.
  await dialog.getByRole('button',{name:'Pause',exact:true}).click();
- await show(0);await page.waitForTimeout(1200);await show(3);
- await dialog.getByRole('button',{name:'Capture',exact:true}).click();await count(3);
- await dialog.getByRole('button',{name:'Resume',exact:true}).click();await page.waitForTimeout(1700);
- assert.equal(await page.evaluate(()=>window.captureCount),3,'manual capture did not lock');
+ await show(3);
+ await dialog.getByRole('button',{name:'Capture',exact:true}).click();await count(3);await preview();
+ await show(0);
+ await dialog.getByRole('button',{name:'Resume',exact:true}).click();
  const total=Number(process.env.AUTO_TEST_COUNT||30);
  for(let i=4;i<=total;i++){
-  await show(0);await dialog.getByRole('status').filter({hasText:'Ready for next sheet'}).waitFor({timeout:15000});
   if(i===4)await page.evaluate(()=>window.failStill=true);
   await show(i);
   if(i===4){
@@ -172,19 +173,20 @@ try{
    await dialog.getByRole('button',{name:'Resume',exact:true}).click();
   }
   await count(i);
-  await dialog.getByRole('status').filter({hasText:'Captured — remove sheet'}).waitFor();
+  await preview();
   if(i%5===0)console.log(`auto: ${i} corrected sheets without capture taps`);
  }
  assert.equal(await page.evaluate(()=>window.mediaCalls),calls,'camera reopened between automatic captures');
  assert.equal(await page.evaluate(()=>window.captureCount),total,'capture overlap or duplicates');
  assert.equal(await page.evaluate(()=>window.stillAttempts),total+1,'one explicit still failure plus successful captures expected');
  assert.equal(await page.evaluate(()=>window.autoWorkers.size),1,'analysis created another worker');
- // Switching modes preserves both the batch and removal latch.
+ // Switching modes preserves the batch and keeps the camera live.
+ await show(0);
  await dialog.getByLabel('Automatic capture',{exact:true}).uncheck();
  dialog=page.getByRole('dialog',{name:'Batch Scan',exact:true});await dialog.waitFor();
  await dialog.getByLabel('Automatic capture',{exact:true}).check();
  dialog=page.getByRole('dialog',{name:'Auto Scan',exact:true});await dialog.waitFor();await page.waitForTimeout(1600);
- assert.equal(await page.evaluate(()=>window.captureCount),total,'switching modes dropped duplicate latch');
+ assert.equal(await page.evaluate(()=>window.captureCount),total,'switching modes captured without a page');
  await dialog.getByRole('button',{name:'Finish Scanning',exact:true}).click();
  dialog=page.getByRole('dialog',{name:'Review scanned sheets',exact:true});await dialog.waitFor();
  assert.equal(await dialog.getByRole('article').count(),total);
@@ -193,6 +195,6 @@ try{
  await dialog.getByRole('button',{name:'Confirm batch',exact:true}).click();await dialog.waitFor({state:'detached',timeout:180000});
  await page.getByRole('heading',{name:`Loaded pages (${total})`,exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Continue to calibration',exact:true}).isDisabled(),true,'capture requested an answer key or started marking');
- console.log(`Auto camera: ${total} captures; stable/moving/partial/occlusion, removal, pause/manual, switch-mode lock, one stream/worker and existing handoff passed.`);
+ console.log(`Auto camera: ${total} captures; cooldown/stable/moving/partial, timed previews, pause/manual, mode switching, one stream/worker and existing handoff passed.`);
  }
 }catch(error){if(page)console.log('auto failure state: '+await page.locator('body').innerText());throw error;}finally{await browser.close();await server.close();}

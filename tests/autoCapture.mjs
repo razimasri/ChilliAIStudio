@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { readFile } from 'node:fs/promises';
 const source=await readFile(new URL('../src/utils/camera/autoCapture.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText;
-const {AutoCaptureGate,uprightPage,qualityFeedback,pageMoved,AUTO_HOLD_MS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const {AutoCaptureGate,uprightPage,qualityFeedback,pageMoved,AUTO_HOLD_MS,AUTO_CAPTURE_COOLDOWN_MS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 const quad=[{x:.15,y:.1},{x:.85,y:.1},{x:.85,y:.9},{x:.15,y:.9}];
 const validQuality={sharpness:70,brightness:240,contrast:60,darkFraction:.03,perspective:.95};
 const frame=({page=true,corners=true,shift=0,cover=false,dim=0,quality=validQuality,desk=[50,60,70],paper=[240,240,240]}={})=>{
@@ -17,39 +17,41 @@ const frame=({page=true,corners=true,shift=0,cover=false,dim=0,quality=validQual
 };
 let now=0;
 function stable(gate,scene=frame()) {let decisions=[];for(let i=0;i<6;i++){now+=250;decisions.push(gate.observe(scene,now));}return decisions;}
-function clear(gate) {let decisions=[];for(let i=0;i<6;i++){now+=250;decisions.push(gate.observe(frame({page:false}),now));}return decisions;}
 const gate=new AutoCaptureGate();
+assert.equal(AUTO_CAPTURE_COOLDOWN_MS,5000);
 assert.equal(stable(gate).filter(d=>d.capture).length,1,'stationary sheet captures once');
-assert.equal(gate.state,'CAPTURING');gate.succeeded();
-for(const scene of [frame(),frame({shift:.04}),frame({cover:true,corners:false}),frame({corners:false}),frame({corners:false,dim:30})]){
- assert.equal(stable(gate,scene).some(d=>d.capture),false);
- assert.equal(gate.state,'WAITING_FOR_REMOVAL','motion, cover, lost corners or exposure must not unlock');
+assert.equal(gate.state,'CAPTURING');
+const capturedAt=now;
+assert.match(gate.succeeded(now).message,/5s/);
+for(const [delta,scene] of [[250,frame()],[1000,frame({page:false})],[2500,frame({corners:false})],[4999,frame()]]) {
+ const decision=gate.observe(scene,now=capturedAt+delta);
+ assert.equal(decision.capture,false,'automatic shutter must wait the full cooldown');
+ assert.equal(decision.state,'COOLDOWN');
+ assert.equal(decision.ready,false);
+ assert.match(decision.message,/Change sheet/);
 }
-now+=250;gate.observe(frame({page:false}),now);now+=250;gate.observe(frame({page:false}),now);
-assert.equal(gate.state,'WAITING_FOR_REMOVAL','brief clearance is insufficient');
-gate.setPaused(true);now+=10000;gate.observe(frame({page:false}),now);gate.setPaused(false);
-assert.equal(gate.state,'WAITING_FOR_REMOVAL','pause must preserve duplicate lock');
-clear(gate);assert.equal(gate.state,'READY');now+=250;assert.equal(gate.observe(frame({page:false}),now).message,'Ready for next sheet');
-assert.equal(stable(gate).filter(d=>d.capture).length,1,'second page captures after confirmed removal');
-gate.failed(now);assert.notEqual(gate.state,'WAITING_FOR_REMOVAL','failed first attempt for new page should retry');
+gate.observe(frame(),now=capturedAt+5000);
+assert.equal(stable(gate).filter(d=>d.capture).length,1,'a page can capture again after five seconds without an empty desk');
+gate.succeeded(now);gate.setPaused(true);
+now+=10000;assert.equal(gate.observe(frame(),now).capture,false,'pause suppresses capture even after cooldown');
+gate.setPaused(false);
+assert.equal(stable(gate).filter(d=>d.capture).length,1,'resume after elapsed cooldown needs only a fresh stable page');
+gate.failed(now);
+assert.equal(gate.state,'DETECTING','failed shutter is not a successful capture');
 assert.equal(gate.observe(frame(),now+250).capture,false,'failure retry backoff');
-const initial=new AutoCaptureGate();
-const white=frame({page:false});white.pixels.fill(235);now+=250;initial.observe(white,now);
-assert.equal(stable(initial).filter(d=>d.capture).length,1);initial.succeeded();clear(initial);assert.equal(initial.state,'READY','first sheet must not be learned as the desk');
 const moving=new AutoCaptureGate();for(let i=0;i<12;i++){now+=250;assert.equal(moving.observe(frame({shift:i%2?.07:0}),now).capture,false,'large movements must postpone capture');}
 assert.equal(stable(moving).filter(d=>d.capture).length,1,'capture resumes after a large movement settles');
 const partial=new AutoCaptureGate();assert.equal(stable(partial,frame({corners:false})).some(d=>d.capture),false);
 assert.equal(uprightPage(quad,480,360),false,'landscape projection rejected, not auto-rotated');
-const manual=new AutoCaptureGate();manual.setPaused(true);manual.manual(frame());manual.succeeded();manual.setPaused(false);
-assert.equal(stable(manual).some(d=>d.capture),false,'manual capture also locks');clear(manual);assert.equal(manual.state,'READY');
+const manual=new AutoCaptureGate();manual.manual();manual.succeeded(now);
+assert.equal(stable(manual).some(d=>d.capture),false,'manual capture starts the same automatic cooldown');
+now+=5000;assert.equal(stable(manual).some(d=>d.capture),true,'manual capture cannot leave automatic mode locked indefinitely');
 const batch=new AutoCaptureGate();let count=0;
-for(let i=0;i<30;i++){
- count+=stable(batch).filter(d=>d.capture).length;batch.succeeded();
- assert.equal(stable(batch,frame({cover:true,corners:false})).some(d=>d.capture),false);
- clear(batch);assert.equal(batch.state,'READY');
+for(let i=0;i<30;i++) {
+ count+=stable(batch).filter(d=>d.capture).length;batch.succeeded(now);now+=5000;
 }
-assert.equal(count,30);
-console.log('Auto gate: stability, moving/partial/upright checks, duplicate lock, hand/edge/exposure loss, sustained removal, manual/pause/failure and 30 ordered cycles passed.');
+assert.equal(count,30,'30 sheets advance by time without desk detection');
+console.log('Auto gate: five-second cooldown, automatic rearming without a desk gap, manual/pause/failure behavior and 30 ordered cycles passed.');
 
 const feedbackCases=[
   [{...validQuality,brightness:70},/light/],
@@ -114,20 +116,19 @@ const changingPage=new AutoCaptureGate();
 for(let i=0;i<12;i++)assert.equal(changingPage.observe(frame({cover:i%2===1}),100+i*250).capture,false,'changing page contents/occlusion must not count as steady');
 console.log('Phone auto gate: slow analysis cadence, exposure/noise and background activity permit capture; page changes still block it.');
 
-const slowRemoval=new AutoCaptureGate();let removalTick=100;
-for(let i=0;i<8&&slowRemoval.state!=='CAPTURING';i++)slowRemoval.observe(frame(),removalTick+=1200);
-assert.equal(slowRemoval.state,'CAPTURING');slowRemoval.succeeded();
-for(let i=0;i<5;i++)slowRemoval.observe(frame({page:false}),removalTick+=1200);
-assert.equal(slowRemoval.state,'READY','slow observations must also confirm actual page removal');
+for(const cadence of [900,1200]) {
+ const slow=new AutoCaptureGate();let tick=100;
+ for(let i=0;i<8&&slow.state!=='CAPTURING';i++)slow.observe(frame(),tick+=cadence);
+ slow.succeeded(tick);const deadline=tick+5000;
+ while(tick+cadence<deadline)assert.equal(slow.observe(frame(),tick+=cadence).capture,false);
+ let captures=0;
+ for(let i=0;i<8;i++)captures+=Number(slow.observe(frame(),tick+=cadence).capture);
+ assert.equal(captures,1,'slow analysis must rearm by time, without seeing the desk');
+}
 const lightDesk=new AutoCaptureGate();
-const lightFrame=(options={})=>frame({desk:[220,220,220],quality:{...validQuality,contrast:20},...options});
-assert.equal(stable(lightDesk,lightFrame()).filter(d=>d.capture).length,1,'a detected sharp sheet on a light desk must still auto-capture');
-lightDesk.succeeded();
-assert.equal(stable(lightDesk,lightFrame({corners:false,dim:20})).some(d=>d.capture),false);
-assert.equal(lightDesk.state,'WAITING_FOR_REMOVAL','an exposure change/lost corners on a light desk must not unlock the same sheet');
-for(let i=0;i<6;i++)lightDesk.observe(lightFrame({page:false}),now+=250);
-assert.equal(lightDesk.state,'READY','actual light desk clearance must unlock');
-console.log('Slow removal and low-contrast desk: automatic capture/removal works without exposure-driven duplicates.');
+assert.equal(stable(lightDesk,frame({desk:[220,220,220],quality:{...validQuality,contrast:20}})).filter(d=>d.capture).length,1);
+lightDesk.succeeded(now);now+=5000;
+assert.equal(stable(lightDesk).some(d=>d.capture),true,'desk colour cannot prevent a second capture');
 
 const softPreview=new AutoCaptureGate();
 const soft=frame({quality:{...validQuality,sharpness:2}});
@@ -187,3 +188,15 @@ for(let i=0;i<10;i++)assert.equal(duplicateTime.observe(frame(),100).capture,fal
 const tooBrief=new AutoCaptureGate();
 for(let i=0;i<7;i++)assert.equal(tooBrief.observe(frame(),100+i*50).capture,false,'many quick observations still require elapsed hold');
 console.log('Handheld gate: textured paper with tremor/rotation/scale/drift, three slow observations, sweep rejection, settle recovery and shared shutter tolerance passed.');
+
+// A changed/unknown background is irrelevant to the cooldown: no colour model
+// or near-exact empty-desk match is needed to advance to another sheet.
+const texturedDesk=new AutoCaptureGate();
+assert.equal(stable(texturedDesk).some(d=>d.capture),true);texturedDesk.succeeded(now);
+for(let i=0;i<6;i++) {
+ const scene=frame({page:false});
+ for(let p=0;p<scene.pixels.length;p++)scene.pixels[p]=40+(p*19+i*13)%170;
+ assert.equal(texturedDesk.observe(scene,now+=1000).capture,false,'empty textured frames never trigger a shutter');
+}
+assert.equal(stable(texturedDesk).some(d=>d.capture),true,'second page can capture after any desk appearance');
+console.log('Automatic rearming: dark/light/textured desks, no desk interval and slow observations all passed.');
